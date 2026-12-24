@@ -17,7 +17,7 @@ window.VelaLive = (() => {
   const all = S => [...V.adults(S), ...S.kids.map(k => [k.id, k])], grown = id => !!V.adult(X.S, id);
   const build = (doc, acct) => {
     doc = V.fix(V.clone(doc)); const known = l => ({ ...l, k: X?.LOOKS[l.k] || !X ? l.k : 'clear' });
-    const S = { v: 1, v4: 1, me, pin: '', fast: 0, draft: X?.S.draft || '', day: doc.day, adult: doc.adult, parents: doc.parents, kids: doc.kids, saved: doc.saved, prog: doc.prog, tvapps: doc.tvapps, home: doc.home, frame: doc.frame, picks: doc.picks, rules: doc.rules, req: X ? doc.req.filter(r => r.t !== 'title' || X.byId(r.v)) : doc.req, acct, haven: hv && V.clone(hv) };
+    const S = { v: 1, v4: 1, me, pin: '', fast: 0, draft: X?.S.draft || '', day: doc.day, adult: doc.adult, parents: doc.parents, kids: doc.kids, saved: doc.saved, prog: doc.prog, tvapps: doc.tvapps, home: doc.home, frame: doc.frame, picks: doc.picks, rules: doc.rules, best: doc.best, req: X ? doc.req.filter(r => r.t !== 'title' || X.byId(r.v)) : doc.req, acct, haven: hv && V.clone(hv) };
     if (S.haven) for (const p of pend) p.f(S.haven.board);
     for (const [id, p] of all(S)) {
       p.look = known(p.look); if (X && !(id in X.photo)) try { X.photo[id] = localStorage.getItem('vela-photo-' + id); } catch { }
@@ -25,7 +25,7 @@ window.VelaLive = (() => {
     }
     S.prog[me] ??= {}; return S;
   };
-  const shared = () => { const S = X.S; return V.fix({ ...V.clone({ day: S.day, adult: S.adult, parents: S.parents, kids: S.kids, req: S.req, saved: S.saved, prog: S.prog, tvapps: S.tvapps, home: S.home, frame: S.frame, picks: S.picks, rules: S.rules }) }); };
+  const shared = () => { const S = X.S; return V.fix({ ...V.clone({ day: S.day, adult: S.adult, parents: S.parents, kids: S.kids, req: S.req, saved: S.saved, prog: S.prog, tvapps: S.tvapps, home: S.home, frame: S.frame, picks: S.picks, rules: S.rules, best: S.best }) }); };
   const blank = () => build(V.newDoc(new Date().toLocaleDateString('en-CA')), { plan: 'Family', tvs: [] });
   const keep = () => { if (N) { N.record(linked ? JSON.stringify(shadow) : ''); N.profile(X.must() ? 'none' : grown(X.S.me) ? 'adult' : X.S.me); } if (tv && linked) try { localStorage.setItem(KEY, JSON.stringify({ me, ph, rev, doc: shadow, acct: X.S.acct, out, hv })); } catch { } };
 
@@ -61,7 +61,7 @@ window.VelaLive = (() => {
 
   /* ---------- Incoming changes ---------- */
   const live = () => tv ? X.v() === 'parents' : ['over', 'parents', 'tvs'].includes(X.v()); // pages that show minutes or which TVs are on
-  const steady = S => JSON.stringify([S.haven && { ...S.haven, at: 0 }, S.adult, S.parents, S.saved, S.req, live() ? S.acct : S.acct.tvs.map(t => t.n), S.tvapps, S.home, S.frame, S.picks, S.rules, S.kids.map(k => ({ ...k, used: 0 }))]);
+  const steady = S => JSON.stringify([S.haven && { ...S.haven, at: 0 }, S.adult, S.parents, S.saved, S.req, live() ? S.acct : S.acct.tvs.map(t => t.n), S.tvapps, S.home, S.frame, S.picks, S.rules, S.best, S.kids.map(k => ({ ...k, used: 0 }))]);
   function accept(r, force) {
     if (r.rev < rev) return; queue(); rev = r.rev; mark = r.mark; hv = r.haven || null; pend = pend.filter(p => !p.done);
     let doc = r.doc; for (const g of out) try { doc = V.apply(doc, g.ops); } catch { }
@@ -175,7 +175,7 @@ window.VelaLive = (() => {
     shows: () => { if (!gate.className) X.shows(); },
     who: () => { who(); if (X.must()) { X.home(); X.render(); keep(); } },
     resume: () => { X.resume(); who(); if (!gate.className) X.render(); setTimeout(() => { if (X.loadApps() && !gate.className) X.render(); if (linked) sync(); report(); }, 350); }, // draws first, then looks what is new
-    blocked: (why, p, t) => { if (gate.className) return; X.home(); if (why === 'app') X.ask(p); if (why === 'show') X.held(t); X.render(); }
+    blocked: (why, p, t) => { if (gate.className || X.choosing()) return; X.home(); if (why === 'app') X.ask(p); if (why === 'show') X.held(t); X.render(); }
   }; };
 
   /* ---------- Family account and TVs: two pages on the website, one on a TV ---------- */

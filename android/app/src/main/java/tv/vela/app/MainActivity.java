@@ -29,9 +29,12 @@ public final class MainActivity extends Activity {
     private WebView web; private Store store; private TextToSpeech voice; private volatile boolean speaks;
 
     /** Calls one of the functions in window.VelaTV (app/live.js), if the screen exists. */
+    /** The Vela screen the family is looking at, if any. The guard asks this, because Android does not always say when Vela comes back to the front. */
+    private static MainActivity seen;
+    static boolean showing() { return seen != null; }
     static void js(String call) { MainActivity a = live.get(); if (a != null && a.web != null) a.runOnUiThread(() -> { if (a.web != null) a.web.evaluateJavascript("window.VelaTV&&VelaTV." + call, null); }); }
 
-    @Override protected void onCreate(Bundle b) { super.onCreate(b); live = new WeakReference<>(this); store = Store.get(this); WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG); open(); }
+    @Override protected void onCreate(Bundle b) { super.onCreate(b); MainActivity old = live.get(); live = new WeakReference<>(this); if (old != null && old != this) old.finishAndRemoveTask(); /* opened as an app and again as Home: two pages would disagree about who is watching */ store = Store.get(this); WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG); open(); }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"}) // only this app's own bundled page can run, see Client
     private void open() {
@@ -41,11 +44,12 @@ public final class MainActivity extends Activity {
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { if (v == web) { v.destroy(); open(); } return true; }
         }); web.addJavascriptInterface(new Bridge(), "VelaNative"); setContentView(web); web.requestFocus(); web.loadUrl(BuildConfig.SERVER + "/tv");
     }
-    @Override protected void onResume() { super.onResume(); js("resume()"); shows(); }
+    @Override protected void onResume() { super.onResume(); seen = this; live = new WeakReference<>(this); js("resume()"); shows(); }
     private void shows() { Shows.refresh(this, () -> js("shows()")); }
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) { super.onRequestPermissionsResult(code, names, results); shows(); js("resume()"); }
+    @Override protected void onPause() { super.onPause(); if (seen == this) seen = null; }
     @Override protected void onStop() { super.onStop(); if (voice != null) voice.stop(); CookieManager.getInstance().flush(); }
-    @Override protected void onDestroy() { if (live.get() == this) live.clear(); if (voice != null) { voice.shutdown(); voice = null; speaks = false; } web.destroy(); web = null; super.onDestroy(); }
+    @Override protected void onDestroy() { if (seen == this) seen = null; if (live.get() == this) live.clear(); if (voice != null) { voice.shutdown(); voice = null; speaks = false; } web.destroy(); web = null; super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean f) {
         super.onWindowFocusChanged(f); if (!f) return;
         if (android.os.Build.VERSION.SDK_INT >= 30) { WindowInsetsController c = getWindow().getInsetsController(); if (c != null) { c.hide(WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); } }

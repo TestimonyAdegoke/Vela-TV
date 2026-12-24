@@ -51,6 +51,7 @@ public final class GuardService extends AccessibilityService {
     private void step() {
         long now = SystemClock.elapsedRealtime(), ms = last == 0 ? 0 : now - last; last = now;
         if (now - sent > 15000 && (store.unsent() || store.untold())) send(); // time used without internet goes out as soon as there is some, whatever is open
+        if (MainActivity.showing()) { front = getPackageName(); kind = Policy.Kind.OTHER; hide(); return; } // already here: nothing to count, and nobody to send back
         if (dreaming || kind == Policy.Kind.OTHER || !store.active() || !getSystemService(PowerManager.class).isInteractive()) return;
         String who = store.profile(); if (who.equals("adult")) return;
         Policy.Kid kid = store.kid(who); if (kid == null) { back("who", ""); return; }
