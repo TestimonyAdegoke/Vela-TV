@@ -80,7 +80,7 @@ async function addFrame(account, id, data, thumb) {
 async function sync(s, body) {
   const groups = Array.isArray(body.groups) ? body.groups.slice(0, 100) : [];
   if (!groups.length) { const [a, list, h] = await Promise.all([load(db, s.account), tvs(db, s.account), Haven.view(db, s.account)]); if (a.doc.day === today(a.tz)) return { ...view(a, s, list, s.hv, h), results: [] }; }
-  return tx(async t => {
+  let tell = []; const out = await tx(async t => {
     const a = await load(t, s.account, true), results = [], done = [], open = isOpen(s), d = V.rollover(a.doc, today(a.tz));
     const ctx = { locked: !open, device: s.kind === 'tv' ? s.id : '', maxKids: PLANS[a.plan].kids, yesterday: new Date(Date.parse(d.day + 'T12:00:00Z') - DAY).toISOString().slice(0, 10) };
     const seen = new Set((await t.all('SELECT gid FROM applied WHERE session=$1 AND gid=ANY($2)', s.id, groups.map(g => str(g?.id, 40)))).map(x => x.gid));
@@ -95,10 +95,12 @@ async function sync(s, body) {
     if (done.length) await t.run('INSERT INTO applied(session,gid,at) SELECT $1, g, $3 FROM unnest($2::text[]) g', s.id, done, Date.now());
     const ids = d => [...V.adults(d).map(x => x[0]), ...d.kids.map(k => k.id)], who = ids(doc);
     if (ids(a.doc).some(i => !who.includes(i))) { await t.run('DELETE FROM photos WHERE account=$1 AND NOT who=ANY($2)', a.id, who); await Watch.forget(t, a.id, doc.kids.map(k => k.id)); }
+    if (done.length) tell = Push.events(d, doc, s.kind === 'tv' ? s : null);
     if (doc !== a.doc) await store(t, a, doc);
     if (s.kind === 'tv' && open && done.length) await t.run('UPDATE sessions SET unlocked=$1 WHERE id=$2 AND unlocked>0', Date.now() + 15 * MIN, s.id);
     return { ...view(a, s, await tvs(t, a.id), s.hv, await Haven.view(t, a.id)), results };
   });
+  await Push.send(s.account, tell, s.id); return out;
 }
 
 /* ---------- Requests ---------- */
@@ -106,12 +108,13 @@ const CODE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const need = (s, kind) => { if (!s || (kind && s.kind !== kind)) throw new Fail(401, 'Sign in again.', 'auth'); return s; };
 const parent = s => { need(s); if (!isOpen(s)) throw new Fail(403, 'Enter the parent PIN again.', 'locked'); return s; };
 
-const Haven = require('./haven.js')({ need, parent, limit, load, store, db, tx, Fail, str, today, isOpen, V, MIN });
+const Push = require('./push.js')({ need, limit, load, db, tx, store, Fail, str, V, MIN, HOSTED, today });
+const Haven = require('./haven.js')({ Push, need, parent, limit, load, store, db, tx, Fail, str, today, isOpen, V, MIN });
 
-const Watch = require('./watch.js')({ need, parent, limit, load, db, tx, Fail, str, uid, V, MIN, DAY });
+const Watch = require('./watch.js')({ Push, need, parent, limit, load, db, tx, Fail, str, uid, V, MIN, DAY });
 
 const API = {
-  ...Haven.api, ...Watch.api,
+  ...Haven.api, ...Watch.api, ...Push.api,
   async signup({ body, res, ip }) {
     await limit('signup:' + ip, 20, 60 * MIN);
     if (SIGNUP === 'closed') throw new Fail(403, 'New accounts are not open yet.', 'invite');
@@ -202,17 +205,23 @@ const API = {
 };
 
 /* ---------- Pages and files ---------- */
-const TYPES = { '.jpg': 'image/jpeg', '.js': 'text/javascript; charset=utf-8' };
+const TYPES = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.jpg': 'image/jpeg', '.js': 'text/javascript; charset=utf-8' };
 // On Vercel these files are served straight from its network, before a request gets here.
-const FILES = new Map([['/app/shared.js', 'app/shared.js'], ['/app/live.js', 'app/live.js'], ['/app/art.js', 'app/art.js'], ...(HOSTED ? [] : fs.readdirSync(path.join(ROOT, 'img'))).filter(f => f.endsWith('.jpg')).map(f => ['/img/' + f, 'img/' + f])]);
+const FILES = new Map([['/app/shared.js', 'app/shared.js'], ['/app/live.js', 'app/live.js'], ['/app/art.js', 'app/art.js'], ['/sw.js', 'app/sw.js'], ...['icon-180.png', 'icon-192.png', 'icon-512.png', 'badge.png', 'vela.webmanifest'].map(f => ['/app/' + f, 'app/' + f]), ...(HOSTED ? [] : fs.readdirSync(path.join(ROOT, 'img'))).filter(f => f.endsWith('.jpg')).map(f => ['/img/' + f, 'img/' + f])]);
+// What makes the website an app a phone can install. Not for TVs.
+const HEAD = `<title>Vela</title>
+<link rel="manifest" href="/app/vela.webmanifest"><link rel="icon" type="image/png" href="/app/icon-192.png"><link rel="apple-touch-icon" href="/app/icon-180.png">
+<meta name="theme-color" content="#0b0c10"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Vela"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Screen time, shows and rewards for the family TV.">`;
 function page(res, mode) {
   const nonce = crypto.randomBytes(16).toString('base64');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/<script>/g, () => `<script nonce="${nonce}">`)
     .replace(/<script nonce/, () => `<script nonce="${nonce}">window.VELA=${JSON.stringify({ mode, invite: SIGNUP === 'invite', google: !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET, haven: Haven.on })}</script><script src="/app/shared.js"></script><script src="/app/live.js"></script>\n<script nonce`);
+  const phone = mode === 'phone', body = phone ? html.replace(/<title>[^<]*<\/title>\s*<meta name="claude:search"[^>]*>/, HEAD).replace('content="width=device-width,initial-scale=1"', 'content="width=device-width,initial-scale=1,viewport-fit=cover"') : html;
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-    'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
-  }); res.end(html);
+    'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob:; connect-src 'self';${phone ? " manifest-src 'self'; worker-src 'self';" : ''} base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  }); res.end(body);
 }
 const read = (req, max) => new Promise((ok, no) => { let n = 0; const b = []; req.on('data', d => { if ((n += d.length) > max) { no(new Fail(413, 'That is too large.')); req.destroy(); } else b.push(d); }).on('end', () => { try { const v = JSON.parse(Buffer.concat(b).toString() || '{}'); ok(v && typeof v === 'object' ? v : {}); } catch { no(new Fail(400, 'That request was not understood.')); } }).on('error', no); });
 

@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Vela",
+  "short_name": "Vela",
+  "description": "Screen time, shows and rewards for the family TV.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0c10",
+  "theme_color": "#0b0c10",
+  "categories": ["lifestyle", "utilities"],
+  "icons": [
+    { "src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Watching", "url": "/?go=watch", "icons": [{ "src": "/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Children", "url": "/?go=parents", "icons": [{ "src": "/app/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

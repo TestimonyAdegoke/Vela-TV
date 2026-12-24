@@ -101,6 +101,17 @@ Parents get a **Watching** page: a history for each child, blocking, and tags an
   turn it off or delete it.
 - Some TVs have no settings page for notification access. From a computer: `adb shell cmd notification allow_listener tv.vela.app/tv.vela.app.Titles`.
 
+## The phone app
+
+The website installs as an app: on Android, **Install** under Account; on iPhone, Safari's Share > Add to Home Screen, which iPhones
+also require before they allow notifications. The TV page does not install.
+
+- `app/vela.webmanifest` and the icons (`python studio/icons.py` draws them) make it installable. `app/sw.js` shows notifications,
+  answers from their buttons and shows a page when there is no connection. It keeps no family data.
+- `server/push.js` sends notifications by the Web Push standard, locked so that the company carrying them cannot read them. Its key pair
+  is made once and kept in the `secrets` table: if it is lost, phones must turn notifications off and on again.
+- Each phone chooses what it hears: requests, finished tasks, comments, app protection going off, and blocked videos.
+
 ## How it works
 
 - `app/shared.js` holds the family record and every way it can change. The server and the interface both use it.

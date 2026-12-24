@@ -3,7 +3,7 @@
 window.VelaLive = (() => {
   const V = window.VelaShared, mode = window.VELA.mode, tv = mode === 'tv', KEY = 'vela-live-' + mode;
   const cid = crypto.getRandomValues(new Uint32Array(2)).join('');
-  const N = window.VelaNative; let X, shadow, out = [], rev = 0, me = 'adult', ph = {}, busy = 0, again = 0, timer, hv = null, pend = [], acting = 0, wait = 0, linked = 0, offline = 0, dirty = 0, unlocked = 0, mark = '', asking = 0, askedAt = 0, touched = Date.now(), asked = 0, gen = 0, wv = 0, wt = null, wAt = 0, wBusy = 0;
+  const N = window.VelaNative; let X, shadow, out = [], rev = 0, me = 'adult', ph = {}, busy = 0, again = 0, timer, hv = null, pend = [], acting = 0, wait = 0, linked = 0, offline = 0, dirty = 0, unlocked = 0, mark = '', asking = 0, askedAt = 0, touched = Date.now(), asked = 0, gen = 0, doubt = 0, wv = 0, wt = null, wAt = 0, wBusy = 0;
 
   const ME = 'vela-me'; // which parent uses this phone or computer
   async function api(name, body = {}) {
@@ -108,6 +108,8 @@ window.VelaLive = (() => {
   function report() {
     if (!N || !linked) return; const id = X.S.acct.tvs.find(t => t.here)?.id; if (!id) return;
     const on = JSON.parse(N.status()), d = { apps: X.here().filter(a => !a.s).map(a => ({ p: a.p, n: a.n })), guard: on.guard, ...(on.titles ? { titles: true } : {}) }, was = X.S.tvapps[id];
+    // Just after the TV starts, Android needs a moment to start app protection. Parents are told when it goes off, so look twice.
+    if (was?.guard && !d.guard) { if (!doubt) { doubt = Date.now(); setTimeout(report, 25e3); return; } if (Date.now() - doubt < 24e3) return; } else doubt = 0;
     if (JSON.stringify(was) !== JSON.stringify(d) && !out.some(g => g.d)) { out.push({ id: uid(), d: 1, ops: [['device', d]] }); sync(); }
   }
   function relock() {
@@ -149,7 +151,7 @@ window.VelaLive = (() => {
 
   /* ---------- Starting and ending ---------- */
   async function begin(first) {
-    const r = await api('sync', { groups: [] }); hide(); asked++; if (!tv) { const i = localStorage.getItem(ME); me = V.adult(V.fix(r.doc), i) ? i : 'adult'; } linked = 1; rev = 0; out = []; shadow = shared(); hv = r.haven || null; pend = []; X.S = build(r.doc, r.acct); shadow = shared(); rev = r.rev; keep(); X.home(first); X.render(); mark = r.mark; report(); if (!tv) { wv = r.wv; loadWatch(); } if (from) googleBack();
+    const r = await api('sync', { groups: [] }); hide(); asked++; if (!tv) { const i = localStorage.getItem(ME); me = V.adult(V.fix(r.doc), i) ? i : 'adult'; } linked = 1; rev = 0; out = []; shadow = shared(); hv = r.haven || null; pend = []; X.S = build(r.doc, r.acct); shadow = shared(); rev = r.rev; keep(); X.home(first); X.render(); mark = r.mark; report(); if (!tv) { wv = r.wv; loadWatch(); refreshPush(); const g = GO(); if (g) X.goTo(g); } if (from) googleBack();
   }
   function ended() {
     if (!linked) return; linked = 0; mark = ''; wt = null; clearTimeout(timer); timer = 0; out = []; rev = 0; me = 'adult'; unlocked = 0; ph = {}; hv = null; pend = [];
@@ -186,7 +188,7 @@ window.VelaLive = (() => {
   function acct() {
     const { B, esc } = X, a = X.S.acct;
     if (tv) return `<h1>Family account</h1><p class="mute" style="margin-top:.7rem">Sign-in details are managed on your phone.</p><div class="cols">${X.famRow()}${tvList()}${X.havenRow()}${X.parentRow()}</div>${plans()}`;
-    return `<h1>Account</h1><p class="mute lead">${esc(a.email || '')}</p><div class="cols">${X.parentRow()}${X.havenRow()}
+    return `<h1>Account</h1><p class="mute lead">${esc(a.email || '')}</p><div class="cols">${X.phoneRow()}${X.parentRow()}${X.havenRow()}
  <div class="pn"><h2>Parent PIN</h2><p class="mute">Four digits that open the parent settings on every TV.</p><div>${B('newpin', 'Change parent PIN')}</div></div>
  <div class="pn"><h2>Sign-in</h2><div class="set">${B('chpw', 'Change password')}${B('signout', 'Sign out')}</div></div></div>
  <h2 class="gh">Plan</h2>${plans()}<h2 class="gh">Leaving Vela</h2><div class="set">${B('delacct', 'Delete account')}</div>`;
@@ -199,7 +201,9 @@ window.VelaLive = (() => {
     addtv() { form({ h: 'Add a TV', p: 'Open Vela on the TV. It shows a six-character code.', cancel: 1, go: 'Add this TV', fields: [{ id: 'code', l: 'Code on the TV', max: 7, up: 1 }, { id: 'name', l: 'Name this TV', max: 24, v: 'Living room' }], send: async d => { await api('pair/claim', d); hide(); X.toast('TV linked'); X.render(); setTimeout(sync, 2500); } }); return 1; },
     chpw() { form({ h: 'Change password', p: 'Other phones and computers will be signed out.', cancel: 1, go: 'Change password', fields: [{ id: 'password', l: 'Current password', type: 'password', ac: 'current-password' }, { id: 'next', l: 'New password', type: 'password', ac: 'new-password', hint: 'At least 10 characters.' }], send: async d => { await api('password', d); hide(); X.toast('Password changed'); } }); return 1; },
     delacct() { form({ h: 'Delete this account?', p: 'Every child’s limits, tasks and history will be deleted and all TVs unlinked. This cannot be undone.', cancel: 1, go: 'Delete account', fields: [{ id: 'password', l: 'Password', type: 'password', ac: 'current-password' }], send: async d => { await api('account/delete', d); ended(); } }); return 1; },
-    signout() { said(api('signout').then(ended)); }
+    signout() { said(api('signout').then(() => { sub?.unsubscribe().catch(() => { }); sub = null; keepPush({}); ended(); })); },
+    install() { if (!prompt_) return; const p = prompt_; prompt_ = null; p.prompt(); p.userChoice.finally(() => X.render()); return 1; },
+    push() { if (pushing) return 1; pushing = sub ? 'Turning off…' : 'Turning on…'; X.render(); said((sub ? pushOff() : pushOn()).finally(() => { pushing = ''; X.render(); })); return 1; }, pushkind(k) { const s = pushSet(), kinds = s.kinds.includes(k) ? s.kinds.filter(x => x !== k) : [...s.kinds, k]; keepPush({ ...s, kinds }); said(tellPush()); }, pushtest() { said(api('push/test').then(() => X.toast('Sent. It should appear in a moment.'))); return 1; }
   };
   /* ---------- Haven. Shown at once, then sent; put back if Haven says no. The key makes a request sent twice count once. ---------- */
   async function act(body, f) {
@@ -213,6 +217,29 @@ window.VelaLive = (() => {
     act, connectHaven() { form({ h: 'Connect Haven', p: 'In Haven, open Settings, then Screens, and make a code. Type it here.', cancel: 1, go: 'Connect', fields: [{ id: 'code', l: 'Code from Haven', max: 9, up: 1 }], send: async d => { await api('haven/connect', d); hide(); await sync(); X.render(); X.toast('Haven is connected. Check who is who.'); } }); return 1; },
     matchHaven(who, id) { said(api('haven/people', { who, id }).then(sync)); }, leaveHaven() { said(api('haven/disconnect').then(sync)); }
   };
+  /* ---------- The phone app: installing it, and notifications (server/push.js, app/sw.js) ---------- */
+  let sub = null, prompt_ = null, reg = null, pushing = ''; const NK = 'vela-notify', ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushSet = () => { try { return { kinds: ['ask', 'done', 'say', 'safe'], ...JSON.parse(localStorage.getItem(NK)) }; } catch { return { kinds: ['ask', 'done', 'say', 'safe'] }; } }, keepPush = o => { try { localStorage.setItem(NK, JSON.stringify(o)); } catch { } };
+  const GO = () => { const g = new URLSearchParams(location.search).get('go'); if (g) history.replaceState(null, '', '/'); return g; };
+  if (!tv) {
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt_ = e; if (linked) draw(); }); addEventListener('appinstalled', () => { prompt_ = null; if (linked) draw(); });
+    if ('serviceWorker' in navigator) { reg = navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => null); navigator.serviceWorker.addEventListener('message', e => { if (linked && e.data?.go) { X.goTo(e.data.go); sync(); } }); }
+  }
+  const tellPush = () => { const j = sub.toJSON(); return api('push/on', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, who: me, kinds: pushSet().kinds }); };
+  async function refreshPush() { // the browser may have changed its address since last time, or another family signed in
+    if (!canPush() || Notification.permission !== 'granted' || !pushSet().on) return; try { sub = await (await reg)?.pushManager.getSubscription() || null; if (sub) await tellPush(); draw(); } catch { }
+  }
+  async function pushOn() {
+    const p = await Notification.requestPermission(); if (p !== 'granted') { X.render(); X.toast(p === 'denied' ? 'Notifications are blocked in this browser’s settings' : 'Notifications stay off'); return; }
+    const r = await reg; if (!r) throw new Error('This browser could not turn notifications on.'); const { key } = await api('push/key');
+    try { sub = await r.pushManager.getSubscription(); if (sub && !pushSet().on) { await sub.unsubscribe(); sub = null; } sub ??= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); await tellPush(); }
+    catch (e) { sub = null; X.render(); throw e.code && typeof e.code === 'string' ? e : new Error('This browser could not turn notifications on.'); }
+    keepPush({ ...pushSet(), on: 1 }); X.render(); X.toast('Notifications are on');
+  }
+  async function pushOff() { await api('push/off'); await sub?.unsubscribe().catch(() => { }); sub = null; keepPush({ ...pushSet(), on: 0 }); X.render(); X.toast('Notifications are off'); }
+  const phoneApp = () => ({ ios, installed: installed(), install: !!prompt_, can: canPush() && (!ios || installed()), on: !!sub, busy: pushing, blocked: canPush() && Notification.permission === 'denied', kinds: pushSet().kinds });
+
   /* ---------- Photos from Google Photos. The parent signs in and picks at Google; see server/google.js ---------- */
   const q = new URLSearchParams(location.search); let from = !tv && q.get('state') && (q.get('code') || q.get('error')) ? { code: q.get('code'), state: q.get('state') } : null;
   if (from) history.replaceState(null, '', location.pathname);
@@ -232,5 +259,5 @@ window.VelaLive = (() => {
   function dream(x) { X = x; X.S = blank(); try { const c = JSON.parse(localStorage.getItem(KEY)); if (c?.doc) { hv = c.hv || null; X.S = build(c.doc, c.acct); } } catch { } }
 
   let rolled = 0;
-  return { ...haven, watched: () => wt, loadWatch, tell, iam(id) { me = id; if (!tv) try { localStorage.setItem(ME, id); } catch { } }, linked: () => linked, pair: pairing, mode, tv, phone: !tv, boot, save, blank, acct, tvsPage, unlock, async setPhoto(who, data) { await api('photo', { who, data }); await sync(); }, addFrame: (data, thumb) => api('frame/add', { data, thumb }), delFrame: id => said(api('frame/remove', { ids: [id] }).then(sync)), refresh: () => sync(), google: () => said(api('google/start').then(r => { location.href = r.url; })), dream, setPin: pin => api('pin', { pin }), newDay() { if (linked && Date.now() - rolled > 3e5) { rolled = Date.now(); sync(); } } };
+  return { ...haven, watched: () => wt, loadWatch, tell, phoneApp, iam(id) { me = id; if (!tv) try { localStorage.setItem(ME, id); } catch { } if (sub) said(tellPush()); }, linked: () => linked, pair: pairing, mode, tv, phone: !tv, boot, save, blank, acct, tvsPage, unlock, async setPhoto(who, data) { await api('photo', { who, data }); await sync(); }, addFrame: (data, thumb) => api('frame/add', { data, thumb }), delFrame: id => said(api('frame/remove', { ids: [id] }).then(sync)), refresh: () => sync(), google: () => said(api('google/start').then(r => { location.href = r.url; })), dream, setPin: pin => api('pin', { pin }), newDay() { if (linked && Date.now() - rolled > 3e5) { rolled = Date.now(); sync(); } } };
 })();

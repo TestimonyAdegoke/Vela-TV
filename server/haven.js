@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const AT = (process.env.HAVEN_URL || '').replace(/\/+$/, ''); // only ever from the settings, so nobody can point this server elsewhere
 const EVERY = 6e4, OPEN = 15e3; // how old the board may get, and while somebody is looking at it
 
-module.exports = ({ need, parent, limit, load, store, db, tx, Fail, str, today, isOpen, V, MIN }) => {
+module.exports = ({ Push, need, parent, limit, load, store, db, tx, Fail, str, today, isOpen, V, MIN }) => {
   const key = () => crypto.createHash('sha256').update('vela-haven:' + (process.env.VELA_KEY || process.env.DATABASE_URL)).digest();
   const seal = x => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(), iv), b = Buffer.concat([c.update(x), c.final()]); return Buffer.concat([iv, c.getAuthTag(), b]).toString('base64url'); };
   const open = x => { try { const b = Buffer.from(x, 'base64url'), d = crypto.createDecipheriv('aes-256-gcm', key(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return d.update(b.subarray(28)) + d.final(); } catch { throw new Fail(409, 'Connect Haven again.', 'disconnected'); } };
@@ -38,11 +38,13 @@ module.exports = ({ need, parent, limit, load, store, db, tx, Fail, str, today, 
     if (n) await store(t, a, doc);
   }
   /* Keeps a board that was asked for at "since". An answer that was overtaken by a newer one is dropped. */
-  const keep = (account, token, b, since) => tx(async t => {
+  const keep = async (account, token, b, since) => { const tell = []; await tx(async t => {
     const a = await load(t, account, true), h = await t.one('SELECT token,people,asof,board::text AS was FROM havens WHERE account=$1 FOR UPDATE', account); if (!h || h.token !== token || h.asof > since) return;
     const now = JSON.stringify(b); await t.run('UPDATE havens SET board=$1, asof=$2, good=$3, lost=FALSE, v=CASE WHEN $4 THEN $3 ELSE v END WHERE account=$5', now, since, Date.now(), now !== h.was, account);
     await giveTime(t, a, h.people, b);
-  });
+    const old = new Set(JSON.parse(h.was).waiting.map(w => w.id)), name = id => { const i = Object.keys(h.people).find(k => h.people[k] === id); return a.doc.kids.find(k => k.id === i)?.n || b.people.find(p => p.id === id)?.name || 'Someone'; };
+    for (const w of b.waiting) if (!old.has(w.id)) tell.push({ kind: w.treat ? 'ask' : 'done', tag: 'haven-' + w.id, go: 'over', title: `${name(w.who)} ${w.treat ? 'would like' : 'finished'}: ${str(w.title, 200)}`, body: w.treat ? `Uses ${str(w.text, 60)}` : `Earns ${str(w.text, 60)}` });
+  }); await Push.send(account, tell); };
   /* Called while devices ask for news. The first one to find the board old fetches it for everybody. */
   async function refresh(s, looking) {
     const now = Date.now(); if (!AT || !s.hv || now - s.hc < (looking ? OPEN : EVERY)) return false;

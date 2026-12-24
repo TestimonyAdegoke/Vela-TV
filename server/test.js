@@ -7,8 +7,12 @@ const launch = async (env = {}) => {
   p.stderr.on('data', d => { log += d; process.stderr.write(d); }); await new Promise((ok, no) => { p.stdout.once('data', ok); p.once('exit', () => no(new Error(log))); }); return { url: `http://127.0.0.1:${PORT}`, port: PORT, stop: () => p.kill() };
 };
 let pg, dir, one, two, URL_;
-before(async () => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vela-test-')); pg = startDb(dir, await free()); one = await launch(); two = await launch(); URL_ = one.url; });
-after(() => { one?.stop(); two?.stop(); pg?.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+/* Stands in for the company that carries notifications to a phone. A phone here unlocks what it gets the way a browser does. */
+const carrier = { got: [], dead: new Set(), async start() { this.srv = require('node:http').createServer((q, r) => { const b = []; q.on('data', d => b.push(d)).on('end', () => { const id = q.url.slice(1); if (!this.dead.has(id)) this.got.push({ id, h: q.headers, b: Buffer.concat(b) }); r.writeHead(this.dead.has(id) ? 410 : 201); r.end(); }); }); const port = await free(); await new Promise(ok => this.srv.listen(port, '127.0.0.1', ok)); this.url = `http://127.0.0.1:${port}`; }, stop() { this.srv?.close(); } };
+const pocket = () => { const e = crypto.createECDH('prime256v1'), pub = e.generateKeys(), auth = crypto.randomBytes(16), id = crypto.randomBytes(8).toString('hex'); return { id, sub: { endpoint: `${carrier.url}/${id}`, p256dh: pub.toString('base64url'), auth: auth.toString('base64url') },
+  read: () => carrier.got.filter(x => x.id === id).map(({ b }) => { const salt = b.subarray(0, 16), from = b.subarray(21, 86), hk = (k, s, i, n) => Buffer.from(crypto.hkdfSync('sha256', k, s, i, n)), ikm = hk(e.computeSecret(from), auth, Buffer.concat([Buffer.from('WebPush: info\0'), pub, from]), 32), d = crypto.createDecipheriv('aes-128-gcm', hk(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, salt, 'Content-Encoding: nonce\0', 12)); d.setAuthTag(b.subarray(-16)); const t = Buffer.concat([d.update(b.subarray(86, -16)), d.final()]); assert.equal(t.at(-1), 2); return JSON.parse(t.subarray(0, -1)); }) }; };
+before(async () => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vela-test-')); pg = startDb(dir, await free()); await carrier.start(); one = await launch({ VELA_PUSH_TEST: carrier.url }); two = await launch({ VELA_PUSH_TEST: carrier.url }); URL_ = one.url; });
+after(() => { carrier.stop(); one?.stop(); two?.stop(); pg?.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
 
 const rnd = () => crypto.randomBytes(8).toString('hex'), PIN = '7391';
 class Device {
@@ -305,4 +309,34 @@ test('parents tag and comment under their own names, and the other one is told',
   for (const x of [{ from: 'dad' }, { from: 'dad', tag: 'nope' }, { from: 'kid1', text: 'hi' }, { from: 'dad', text: 'hi', t: '' }]) assert.ok((await phone.post('watch/say', { ...w, ...x })).status >= 400);
   assert.equal((await a.post('watch/say', { ...w, from: 'dad', text: 'from a child' })).code, 'locked'); const id = r.remarks[0].id; assert.equal((await phone.post('watch/unsay', { id, from: 'dad' })).status, 404); const other = await home(); assert.equal((await other.phone.post('watch/unsay', { id, from: 'adult' })).status, 404);
   assert.equal((await phone.post('watch/unsay', { id, from: 'adult' })).status, 200); assert.equal((await phone.post('watch/list')).remarks.length, 0);
+});
+
+/* ---------- Notifications ---------- */
+test('messages are locked exactly as the standard says (RFC 8291, its own example)', () => {
+  const u = s => Buffer.from(s, 'base64url'), out = require('./push.js').lock('When I grow up, I want to be a watermelon', u('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'), u('BTBZMqHH6r4Tts7J_aSIgg'), u('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'), u('DGv6ra1nlYgDCS1FRnbzlw'));
+  assert.equal(out.toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+});
+test('a child asks, the phone hears it, and the answer from the notification counts once', async () => {
+  const { phone, a } = await home(), p = pocket(), all = ['ask', 'done', 'say', 'safe', 'held']; assert.equal((await phone.post('push/on', { ...p.sub, who: 'adult', kinds: all })).status, 200);
+  await a.do(['req', { id: 'r1', k: 'kid1', t: 'time', v: 15 }]); const [n] = p.read(); assert.equal(n.title, 'Ada asked for 15 more minutes'); assert.deepEqual(n.ask, { kind: 'req', id: 'r1' }); const h = carrier.got.find(x => x.id === p.id).h, [, tok, k] = h.authorization.match(/^vapid t=(\S+), k=(\S+)$/), [x, y, z] = tok.split('.');
+  const raw = Buffer.from(k, 'base64url'), key = crypto.createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') } }); assert.ok(crypto.verify('sha256', Buffer.from(x + '.' + y), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(z, 'base64url')), 'signed by this server'); assert.equal(JSON.parse(Buffer.from(y, 'base64url')).aud, carrier.url); assert.equal((await phone.post('push/key')).key, k); assert.equal((await new Device('phone', two.url).post('push/key')).status, 401);
+  assert.equal((await a.post('answer', { kind: 'req', id: 'r1', yes: true })).status, 401, 'a TV cannot answer'); const both = await Promise.all([1, 2].map(() => phone.post('answer', { kind: 'req', id: 'r1', yes: true }))); assert.deepEqual(both.map(r => r.message).sort(), ['Ada has 15 more minutes', 'Already handled']); let s = await phone.state(); assert.equal(kid(s).bonus, 15); assert.equal(s.doc.req.length, 0);
+  await a.do(['state', 'kid1', 't1', 'todo', 'wait']); assert.equal(p.read()[1].title, 'Ada finished: Homework'); assert.equal((await phone.post('answer', { kind: 'task', id: 't1', kid: 'kid1', yes: false })).message, 'Ada can try again'); assert.equal(kid(await phone.state()).tasks[0].s, 'todo');
+  await a.do(['req', { id: 'r2', k: 'kid1', t: 'app', v: 'com.netflix.ninja' }]); await phone.post('answer', { kind: 'req', id: 'r2', yes: true }); assert.deepEqual(kid(await phone.state()).apps, ['com.netflix.ninja']);
+  await a.do(['device', { apps: [], guard: true }]); await a.do(['device', { apps: [], guard: false }]); assert.equal(p.read().at(-1).title, 'App protection is off on Living room'); const m = p.read().length;
+  const w = { id: 'w-' + rnd(), kid: 'kid1', p: 'com.google.android.youtube.tv', t: 'Bad one', c: 'C', at: Date.now(), s: 1, held: true }; await a.post('watch/add', { items: [w] }); await a.post('watch/add', { items: [{ ...w, s: 2 }] }); assert.deepEqual(p.read().slice(m).map(n => n.title), ['Ada opened a blocked video'], 'told once');
+});
+test('each phone hears only what it chose, never itself, and only its own family', async () => {
+  const { phone, who, a } = await home(); await phone.do(['padd', { id: 'dad', n: 'Chidi', a: 2, look: V.mkLook('clear') }]); const dad = new Device('phone'); await dad.post('signin', who); const p1 = pocket(), p2 = pocket(), p3 = pocket(), other = await family();
+  await phone.post('push/on', { ...p1.sub, who: 'adult', kinds: ['ask', 'say'] }); await dad.post('push/on', { ...p2.sub, who: 'dad', kinds: ['say'] }); await other.phone.post('push/on', { ...p3.sub, who: 'adult', kinds: ['ask', 'say'] });
+  await a.do(['req', { id: 'r1', k: 'kid1', t: 'time', v: 15 }]); assert.deepEqual([p1.read().length, p2.read().length, p3.read().length], [1, 0, 0]);
+  await phone.post('watch/say', { t: 'X', c: 'Y', p: 'com.a.b', from: 'adult', tag: 'scary', text: 'See this' }); assert.deepEqual([p1.read().length, p2.read().length], [1, 1]); assert.equal(p2.read()[0].body, 'Too scary: See this');
+  await dad.post('signout'); await phone.post('watch/say', { t: 'X', c: 'Y', p: 'com.a.b', from: 'adult', text: 'again' }); assert.equal(p2.read().length, 1, 'signed out, so silent'); carrier.dead.add(p1.id); assert.equal((await phone.post('push/test')).status, 502); assert.equal((await phone.post('push/test')).status, 404, 'a browser that is gone is forgotten');
+  for (const e of ['http://fcm.googleapis.com/x', 'https://example.com/x', 'https://fcm.googleapis.com.evil.test/x', 'https://a@fcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'http://127.0.0.1:5432/x', 'nope']) assert.equal((await phone.post('push/on', { ...p1.sub, endpoint: e, who: 'adult', kinds: ['ask'] })).status, 400, e);
+  assert.equal((await phone.post('push/on', { ...p1.sub, endpoint: 'https://fcm.googleapis.com/fcm/send/x', p256dh: 'AAAA', who: 'adult', kinds: ['ask'] })).status, 400);
+});
+test('the website can be installed; the TV page cannot', async () => {
+  const get = async p => { const r = await fetch(URL_ + p); return { s: r.status, t: r.headers.get('content-type'), csp: r.headers.get('content-security-policy') || '', b: Buffer.from(await r.arrayBuffer()) }; }, m = await get('/app/vela.webmanifest'), j = JSON.parse(m.b); assert.equal(m.t, 'application/manifest+json');
+  for (const i of j.icons) { const r = await get(i.src); assert.equal(r.t, 'image/png'); assert.equal(`${r.b.readUInt32BE(16)}x${r.b.readUInt32BE(20)}`, i.sizes); } assert.match((await get('/sw.js')).t, /javascript/); for (const f of ['/app/icon-180.png', '/app/badge.png']) assert.equal((await get(f)).s, 200);
+  const p = await get('/'), tv = await get('/tv'); assert.match(p.b.toString(), /rel="manifest"/); assert.match(p.csp, /worker-src 'self'/); assert.doesNotMatch(tv.b.toString(), /rel="manifest"/);
 });

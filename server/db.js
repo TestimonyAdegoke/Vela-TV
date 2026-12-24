@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS remarks(id TEXT PRIMARY KEY, account TEXT NOT NULL RE
   who TEXT NOT NULL, tag TEXT NOT NULL, text TEXT NOT NULL, at BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS remarks_account ON remarks(account, at);
 CREATE TABLE IF NOT EXISTS remark_seen(account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, who TEXT NOT NULL, at BIGINT NOT NULL, PRIMARY KEY(account, who));
+CREATE TABLE IF NOT EXISTS secrets(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pushes(session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, account TEXT NOT NULL, endpoint TEXT UNIQUE NOT NULL,
+  p256dh TEXT NOT NULL, auth TEXT NOT NULL, who TEXT NOT NULL, kinds TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS pushes_account ON pushes(account);
 CREATE TABLE IF NOT EXISTS limits(key TEXT PRIMARY KEY, n INT NOT NULL, ends BIGINT NOT NULL);`;
 
 // The record is JSON, not JSONB: devices compare records as text, so the order of fields must survive.
