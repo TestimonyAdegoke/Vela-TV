@@ -1,0 +1,96 @@
+package tv.vela.app;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
+import java.lang.ref.WeakReference;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Shows the Vela interface. The page and pictures come from inside the app; only /api calls go to the server. */
+public final class MainActivity extends Activity {
+    private static WeakReference<MainActivity> live = new WeakReference<>(null);
+    private WebView web; private Store store;
+
+    /** Calls one of the functions in window.VelaTV (app/live.js), if the screen exists. */
+    static void js(String call) { MainActivity a = live.get(); if (a != null && a.web != null) a.runOnUiThread(() -> { if (a.web != null) a.web.evaluateJavascript("window.VelaTV&&VelaTV." + call, null); }); }
+
+    @Override protected void onCreate(Bundle b) { super.onCreate(b); live = new WeakReference<>(this); store = Store.get(this); WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG); open(); }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"}) // only this app's own bundled page can run, see Client
+    private void open() {
+        web = Page.view(this);
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); web.setWebViewClient(new Page(this) {
+            @Override public void onPageFinished(WebView v, String url) { onNewIntent(getIntent()); }
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { if (v == web) { v.destroy(); open(); } return true; }
+        }); web.addJavascriptInterface(new Bridge(), "VelaNative"); setContentView(web); web.requestFocus(); web.loadUrl(BuildConfig.SERVER + "/tv");
+    }
+    @Override protected void onResume() { super.onResume(); js("resume()"); shows(); }
+    private void shows() { Shows.refresh(this, () -> js("shows()")); }
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) { super.onRequestPermissionsResult(code, names, results); shows(); js("resume()"); }
+    @Override protected void onStop() { super.onStop(); CookieManager.getInstance().flush(); }
+    @Override protected void onDestroy() { if (live.get() == this) live.clear(); web.destroy(); web = null; super.onDestroy(); }
+    @Override public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f); if (!f) return;
+        if (android.os.Build.VERSION.SDK_INT >= 30) { WindowInsetsController c = getWindow().getInsetsController(); if (c != null) { c.hide(WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); } }
+        else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i); String why = i.getStringExtra("why");
+        if (why != null) js("blocked(" + JSONObject.quote(why) + "," + JSONObject.quote(String.valueOf(i.getStringExtra("app"))) + ")"); else if (i.hasCategory(Intent.CATEGORY_HOME)) js("home()");
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) web.evaluateJavascript("window.VelaTV?VelaTV.back():false", r -> { if (!"true".equals(r) && !isHome()) moveTaskToBack(true); });
+        return true;
+    }
+    private boolean isHome() { ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0); return r != null && r.activityInfo.packageName.equals(getPackageName()); }
+    private boolean guarded() {
+        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES); if (s == null) return false; ComponentName me = new ComponentName(this, GuardService.class);
+        for (String x : s.split(":")) if (me.equals(ComponentName.unflattenFromString(x))) return GuardService.on; return false;
+    }
+
+    /** What the page may ask Android for. Runs on a background thread. */
+    private final class Bridge {
+        @JavascriptInterface public String shows() { return Shows.list(); }
+        @JavascriptInterface public boolean showsAllowed() { return Shows.allowed(MainActivity.this); }
+        @JavascriptInterface public void allowShows() { if (!store.active() || "adult".equals(store.profile())) runOnUiThread(() -> requestPermissions(new String[] {Shows.PERMISSION}, 1)); }
+        @JavascriptInterface public boolean play(String key) {
+            if (store.active() && !"adult".equals(store.profile())) { Policy.Kid k = store.kid(store.profile()); if (k == null || !k.apps.contains(Shows.owner(key))) return false; }
+            Intent i = Shows.open(key); return i != null && start(i);
+        }
+        /** Keeps the screen on while Vela waits to show the photo frame, and while it shows it. */
+        @JavascriptInterface public void awake(boolean on) { runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); FrameDream.rested = SystemClock.elapsedRealtime(); } }); }
+        /** Whether Vela is the TV's own screen saver, so the frame also appears after other apps. */
+        @JavascriptInterface public boolean saver() { String c = Settings.Secure.getString(getContentResolver(), "screensaver_components"); return c != null && c.contains(getPackageName() + "/"); }
+        @JavascriptInterface public String apps() { return Apps.list(MainActivity.this); }
+        @JavascriptInterface public String status() { try { return new JSONObject().put("guard", guarded()).put("home", isHome()).toString(); } catch (JSONException e) { return "{}"; } }
+        @JavascriptInterface public void record(String json) { store.record(json); }
+        @JavascriptInterface public void profile(String id) { store.profile(id); }
+        @JavascriptInterface public boolean needsWho() { return "none".equals(store.profile()); }
+        @JavascriptInterface public int pending(String kid) { return (int) store.pending(kid); }
+        @JavascriptInterface public void learnPin(String pin) { store.learnPin(pin); }
+        @JavascriptInterface public String checkPin(String pin) { return store.checkPin(pin); }
+        @JavascriptInterface public boolean open(String pkg) { Intent i = Apps.launch(getPackageManager(), pkg); return i != null && start(i); }
+        @JavascriptInterface public void settings(String what) {
+            if (store.active() && !"adult".equals(store.profile())) return;
+            if (!start(new Intent("guard".equals(what) ? Settings.ACTION_ACCESSIBILITY_SETTINGS : "home".equals(what) ? Settings.ACTION_HOME_SETTINGS : "saver".equals(what) ? Settings.ACTION_DREAM_SETTINGS : Settings.ACTION_SETTINGS))) start(new Intent(Settings.ACTION_SETTINGS));
+        }
+        private boolean start(Intent i) { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (ActivityNotFoundException | SecurityException e) { return false; } }
+    }
+}

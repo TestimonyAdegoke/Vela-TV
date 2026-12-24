@@ -1,0 +1,36 @@
+apply plugin: 'com.android.application'
+def server = project.property('velaServer').toString().replaceAll('/+$', '')
+android {
+    namespace 'tv.vela.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'tv.vela.app'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1'
+        buildConfigField 'String', 'SERVER', "\"${server}\""
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    buildTypes {
+        debug { manifestPlaceholders = [cleartext: 'true'] }
+        release { manifestPlaceholders = [cleartext: 'false']; minifyEnabled false }
+    }
+}
+// The interface is the same index.html, app/ and img/ the server uses, packed into the app so it starts without internet.
+abstract class WebAssets extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getFiles()
+    @Internal abstract DirectoryProperty getFrom()
+    @OutputDirectory abstract DirectoryProperty getOut()
+    @Inject abstract FileSystemOperations getFs()
+    @TaskAction void run() { fs.sync { from(getFrom()) { include 'index.html', 'app/*.js', 'img/*.jpg' }; into getOut().dir('web') } }
+}
+def web = tasks.register('webAssets', WebAssets) {
+    from.set(rootProject.layout.projectDirectory.dir('..'))
+    files.from(rootProject.fileTree('..') { include 'index.html', 'app/*.js', 'img/*.jpg' })
+}
+androidComponents.onVariants(androidComponents.selector().all()) { v ->
+    v.sources.assets.addGeneratedSourceDirectory(web, { it.out })
+    if (v.buildType == 'release' && !server.startsWith('https://')) tasks.configureEach { if (it.name == 'preReleaseBuild') it.doFirst { throw new GradleException('A release build needs an https server: -PvelaServer=https://...') } }
+}

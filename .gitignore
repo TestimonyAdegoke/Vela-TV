@@ -1,0 +1,14 @@
+node_modules/
+public/
+server/data/
+.vercel/
+.env*
+deploy/
+
+.vercel
+.env*.local
+
+# Made by studio/pack.py, and loose pictures
+dist/
+/new-*.png
+/new-*.jpg

@@ -1,0 +1,14 @@
+# Send only what the site needs. Local databases, codes and the TV app stay on this computer.
+/*
+!/index.html
+!/img
+!/app
+!/api
+!/server
+!/package.json
+!/package-lock.json
+!/vercel.json
+/server/data
+/server/test.js
+/server/local.js
+/server/local-db.js

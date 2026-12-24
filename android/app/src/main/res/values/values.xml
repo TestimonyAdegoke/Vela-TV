@@ -1,0 +1,8 @@
+<resources>
+    <string name="guard">Vela app protection</string>
+    <string name="frame">Vela photo frame</string>
+    <string name="guard_about">Lets Vela see which app is open, so it can count a child’s screen time and close apps a parent has not allowed. It does not read the screen or what anyone types.</string>
+    <style name="Vela" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#08090c</item><item name="android:colorPrimaryDark">#08090c</item>
+    </style>
+</resources>

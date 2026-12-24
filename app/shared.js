@@ -1,0 +1,169 @@
+/* The family record and the only ways it can change. Runs in the browser and on the server.
+   Devices never send whole records. They send groups of small operations, and the server applies
+   each group completely or not at all. Screen time is sent as "add n seconds", so two TVs add up. */
+(function (root, make) {
+  if (typeof module === 'object' && module.exports) module.exports = make();
+  else root.VelaShared = make();
+})(typeof self === 'object' ? self : this, function () {
+  const clone = x => JSON.parse(JSON.stringify(x));
+  class Refused extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+  const no = (code, msg) => { throw new Refused(code, msg); };
+  const bad = () => no('invalid', 'That change was not understood.');
+  const conflict = () => no('conflict', 'Already handled on another device.');
+
+  const ID = /^[a-zA-Z0-9]{1,24}$/, WORD = /^[A-Za-z]{1,12}$/;
+  const id = x => typeof x === 'string' && ID.test(x) ? x : bad();
+  const int = (x, a, b) => Number.isInteger(x) && x >= a && x <= b ? x : bad();
+  const num = (x, a, b) => Number.isFinite(x) && x >= a && x <= b ? x : bad();
+  const text = (x, max) => { if (typeof x !== 'string') bad(); x = x.replace(/[\u0000-\u001f\u007f]/g, '').trim(); return x && x.length <= max ? x : bad(); };
+  const one = (x, xs) => xs.includes(x) ? x : bad();
+
+  const LOOK_WORDS = ['font', 'r', 'card', 'foc', 'nav', 'lay', 'bk', 'wl', 'clk'], LOOK_FLAGS = ['big', 'move', 'dim', 'snd'];
+  const mkLook = k => ({ k, acc: -1, font: 'Theme', r: 'Theme', card: 'Medium', foc: 'Lift', nav: 'Theme', lay: 'Theme', bk: 'Theme', wl: 'Theme', clk: 'Digital', big: 0, move: 1, dim: 0, snd: 0 });
+  // A wallpaper photo stays on the TV that has it, so "photo" is never part of the shared look.
+  const lookOf = l => { const o = { k: l.k, acc: l.acc }; for (const f of LOOK_WORDS) o[f] = l[f]; for (const f of LOOK_FLAGS) o[f] = l[f] ? 1 : 0; return o; };
+  const checkLook = l => {
+    if (!l || typeof l !== 'object') bad();
+    const o = { k: typeof l.k === 'string' && WORD.test(l.k) ? l.k : bad(), acc: int(l.acc, -1, 20) };
+    for (const f of LOOK_WORDS) o[f] = typeof l[f] === 'string' && WORD.test(l[f]) ? l[f] : bad();
+    for (const f of LOOK_FLAGS) o[f] = l[f] ? 1 : 0;
+    return o;
+  };
+
+  const FIELDS = {
+    n: x => text(x, 20), a: x => int(x, 0, 5), max: x => one(x, [0, 7, 12, 16]), wk: x => int(x, 0, 480), we: x => int(x, 0, 480),
+    bed: x => num(x, 17, 23.75), ext: x => num(x, 0, Date.now() + 864e5), paused: Boolean, show: Boolean, cast: Boolean, canLook: Boolean
+  };
+  const PKG = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,12}$/, pkg = x => typeof x === 'string' && x.length <= 120 && PKG.test(x) ? x : bad();
+  // off, blocked and ok belong to the sample catalogue; apps holds the real Android apps this child may open.
+  const LISTS = ['off', 'blocked', 'ok', 'apps'];
+  const listItem = (l, x) => l === 'off' ? text(x, 20) : l === 'apps' ? pkg(x) : id(x);
+  // The family's name and how the photo frame behaves, the same on every TV. "frame" lists the photos; the pictures themselves are kept by the server.
+  const HOME = { fam: '', on: 1, after: 5, every: 20, style: 'Full', clock: 1, name: 1, hours: 4, show: 'Photos', art: 'light,land,sea,bloom', frame: 'Walnut', mat: 'Ivory', wall: 'Plaster', label: 1 }, FLAG = x => x ? 1 : 0;
+  const HOMES = { fam: x => x === '' ? '' : text(x, 24), on: FLAG, clock: FLAG, name: FLAG, after: x => one(x, [1, 3, 5, 10, 15, 30]), every: x => one(x, [10, 20, 45, 120]), hours: x => one(x, [1, 2, 4, 8]), style: x => one(x, ['Full', 'Mat', 'Gallery', 'Collage']),
+    show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG,
+    frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
+  const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
+  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; for (const k of d.kids) k.apps ??= []; return d; }; // records made before real apps existed
+
+  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [] });
+
+  /* What changed between two copies. "main" must arrive promptly and in one piece; "meter" is the
+     running count of minutes and playback positions, which can be collected and sent less often. */
+  function diff(a, b) {
+    const main = [], meter = [], same = (x, y) => JSON.stringify(x) === JSON.stringify(y), get = (d, i) => d.kids.find(k => k.id === i);
+    for (const k of a.kids) if (!get(b, k.id)) main.push(['kiddel', k.id]);
+    for (const k of b.kids) {
+      let o = get(a, k.id);
+      if (!o) {
+        main.push(['kidadd', { id: k.id, n: k.n, a: k.a, max: k.max, wk: k.wk, we: k.we, bed: k.bed, look: lookOf(k.look) }]);
+        o = Object.assign(clone(k), { off: [], blocked: [], ok: [], apps: [], tasks: [], used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true });
+      }
+      for (const f in FIELDS) { const [x, y] = ['paused', 'show', 'cast', 'canLook'].includes(f) ? [!!o[f], !!k[f]] : [o[f], k[f]]; if (x !== y) main.push(['set', k.id, f, y]); }
+      if (k.bonus !== o.bonus) main.push(['bonus', k.id, k.bonus - o.bonus]);
+      if (k.used > o.used) meter.push(['used', k.id, k.used - o.used, b.day]);
+      for (const l of LISTS) {
+        for (const x of k[l]) if (!o[l].includes(x)) main.push(['add', k.id, l, x]);
+        for (const x of o[l]) if (!k[l].includes(x)) main.push(['del', k.id, l, x]);
+      }
+      for (const t of o.tasks) if (!k.tasks.some(x => x.id === t.id)) main.push(['taskdel', k.id, t.id]);
+      for (const t of k.tasks) {
+        const p = o.tasks.find(x => x.id === t.id);
+        if (!p || p.t !== t.t || p.m !== t.m) main.push(['task', k.id, { id: t.id, t: t.t, m: t.m }]);
+        if (p ? p.s !== t.s : t.s !== 'todo') main.push(['state', k.id, t.id, p ? p.s : 'todo', t.s]);
+      }
+      if (!same(lookOf(o.look), lookOf(k.look))) main.push(['look', k.id, lookOf(k.look)]);
+    }
+    if (!same(lookOf(a.adult.look), lookOf(b.adult.look))) main.push(['look', 'adult', lookOf(b.adult.look)]);
+    for (const f in HOME) if (a.home && b.home && a.home[f] !== b.home[f]) main.push(['home', f, b.home[f]]);
+    for (const x of b.picks || []) if (!(a.picks || []).includes(x)) main.push(['pick', x, 1]);
+    for (const x of a.picks || []) if (!(b.picks || []).includes(x)) main.push(['pick', x, 0]);
+    const sv = d => d.saved.map(s => ({ n: s.n, l: lookOf(s.l) }));
+    if (!same(sv(a), sv(b))) main.push(['saved', sv(b)]);
+    for (const r of a.req) if (!b.req.some(x => x.id === r.id) && get(b, r.k)) main.push(['reqdel', r.id]);
+    for (const r of b.req) if (!a.req.some(x => x.id === r.id)) main.push(['req', { id: r.id, k: r.k, t: r.t, v: r.v }]);
+    for (const w in b.prog) {
+      if (w !== 'adult' && !get(b, w)) continue;
+      for (const t in b.prog[w]) { const v = Math.round(b.prog[w][t] * 1e5) / 1e5; if (Math.round((a.prog[w]?.[t] || 0) * 1e5) / 1e5 !== v) meter.push(['prog', w, t, v]); }
+    }
+    return { main, meter };
+  }
+
+  /* Without the parent PIN a TV may only count time, keep its place, ask, report a finished task and change looks. */
+  function allowed(op, doc) {
+    const [t, k, x, y, z] = op, child = doc.kids.find(c => c.id === k);
+    if (t === 'used' || t === 'prog' || t === 'saved' || t === 'device') return true;
+    if (t === 'req') return k?.t === 'title' || k?.t === 'app' || k?.v === 15;
+    if (t === 'state') return y === 'todo' && z === 'wait';
+    if (t === 'look') return k === 'adult' || !!child?.canLook;
+    return false;
+  }
+
+  /* Applies one group and returns the new record. Throws, leaving the old one untouched, if any part is refused. */
+  function apply(doc, ops, ctx = {}) {
+    if (!Array.isArray(ops) || !ops.length || ops.length > 400) bad();
+    const d = clone(doc), kid = i => d.kids.find(k => k.id === i) || no('conflict', 'That profile was removed on another device.');
+    for (const op of ops) {
+      if (!Array.isArray(op)) bad();
+      if (ctx.locked && !allowed(op, d)) no('locked', 'Enter the parent PIN again.');
+      const [t, a, b, c, e] = op;
+      if (t === 'set') { if (!Object.hasOwn(FIELDS, b)) bad(); kid(a)[b] = FIELDS[b](c); }
+      else if (t === 'bonus') { const k = kid(a); k.bonus = Math.max(-1440, Math.min(1440, k.bonus + int(b, -1440, 1440))); }
+      else if (t === 'used') {
+        const k = kid(a); num(b, 0, 86400);
+        if (c === d.day) k.used = Math.min(86400, k.used + b);
+        else if (c === ctx.yesterday) k.hist[5] = Math.min(1440, k.hist[5] + Math.round(b / 60)); // counted offline before midnight
+      }
+      else if (t === 'add') { one(b, LISTS); const l = kid(a)[b], v = listItem(b, c); if (!l.includes(v)) { if (l.length >= 500) bad(); l.push(v); } }
+      else if (t === 'del') { one(b, LISTS); const k = kid(a); k[b] = k[b].filter(x => x !== c); }
+      else if (t === 'task') {
+        const k = kid(a), n = { id: id(b?.id), t: text(b.t, 60), m: int(b.m, 5, 120) }, o = k.tasks.find(x => x.id === n.id);
+        if (o) Object.assign(o, n); else { if (k.tasks.length >= 30) no('limit', 'A child can have up to 30 tasks.'); k.tasks.push({ ...n, s: 'todo' }); }
+      }
+      else if (t === 'taskdel') { const k = kid(a); k.tasks = k.tasks.filter(x => x.id !== b); }
+      else if (t === 'state') { const o = kid(a).tasks.find(x => x.id === b); one(e, ['todo', 'wait', 'done']); if (!o || o.s !== c) conflict(); o.s = e; }
+      else if (t === 'look') { const l = checkLook(b); if (a === 'adult') d.adult.look = l; else kid(a).look = l; }
+      else if (t === 'home') { if (!Object.hasOwn(HOMES, a)) bad(); d.home = { ...HOME, ...d.home, [a]: HOMES[a](b) }; }
+      else if (t === 'pick') { // a favourite artwork
+        if (typeof a !== 'string' || !WORK.test(a)) bad(); const l = (d.picks || []).filter(x => x !== a); if (b) { if (l.length >= 300) no('limit', 'You can keep up to 300 favourites.'); l.push(a); } d.picks = l;
+      }
+      else if (t === 'saved') { if (!Array.isArray(a) || a.length > 30) no('limit', 'You can save up to 30 looks.'); d.saved = a.map(s => ({ n: text(s?.n, 40), l: checkLook(s.l) })); }
+      else if (t === 'kidadd') {
+        id(a?.id); if (a.id === 'adult' || d.kids.some(k => k.id === a.id)) conflict();
+        if (d.kids.length >= (ctx.maxKids ?? 1e3)) no('limit', `Your plan covers ${ctx.maxKids} children.`);
+        const k = { id: a.id }; for (const f of ['n', 'a', 'max', 'wk', 'we', 'bed']) k[f] = FIELDS[f](a[f]);
+        d.kids.push(Object.assign(k, { used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, off: [], blocked: [], ok: [], apps: [], tasks: [], hist: [0, 0, 0, 0, 0, 0], look: checkLook(a.look) }));
+      }
+      else if (t === 'kiddel') { kid(a); d.kids = d.kids.filter(k => k.id !== a); d.req = d.req.filter(r => r.k !== a); delete d.prog[a]; }
+      else if (t === 'req') {
+        kid(a?.k); const r = { id: id(a.id), k: a.k, t: one(a.t, ['title', 'time', 'app']), v: a.t === 'title' ? id(a.v) : a.t === 'app' ? pkg(a.v) : int(a.v, 5, 120) };
+        if (!d.req.some(x => x.k === r.k && x.t === r.t && x.v === r.v)) { if (d.req.length >= 50) no('limit', 'There are too many requests waiting.'); d.req.push(r); }
+      }
+      else if (t === 'reqdel') { if (!d.req.some(r => r.id === a)) conflict(); d.req = d.req.filter(r => r.id !== a); }
+      else if (t === 'device') { // a TV lists its own apps and says whether its app guard is on
+        if (!Array.isArray(a?.apps) || a.apps.length > 300) bad();
+        const list = a.apps.map(x => ({ p: pkg(x?.p), n: text(x.n, 60) })); if (ctx.device) d.tvapps[ctx.device] = { apps: list, guard: !!a.guard };
+      }
+      else if (t === 'prog') {
+        if (a !== 'adult') kid(a); id(b); num(c, 0, 1);
+        const p = Object.hasOwn(d.prog, a) ? d.prog[a] : d.prog[a] = {};
+        if (!Object.hasOwn(p, b) && Object.keys(p).length >= 2000) bad(); p[b] = c;
+      }
+      else bad();
+    }
+    return d;
+  }
+
+  const next = day => new Date(Date.parse(day + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+  /* Starts a new day: yesterday joins the history, time and extras reset, finished tasks open again. */
+  function rollover(doc, today) {
+    if (doc.day >= today) return doc;
+    const d = clone(doc); let n = 0;
+    while (d.day < today && n++ < 7) {
+      for (const k of d.kids) { k.hist = [...k.hist.slice(1), Math.round(k.used / 60)]; k.used = 0; k.bonus = 0; for (const t of k.tasks) if (t.s === 'done') t.s = 'todo'; }
+      d.day = next(d.day);
+    }
+    d.day = today; return d;
+  }
+  return { fix, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+});

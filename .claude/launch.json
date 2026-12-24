@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"vela","runtimeExecutable":"python","runtimeArgs":["studio/serve.py"],"port":8765},{"name":"vela-accounts","runtimeExecutable":"node","runtimeArgs":["server/local.js"],"port":8770}]}

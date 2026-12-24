@@ -1,0 +1,21 @@
+f='studio/index.html';s=open(f,encoding='utf-8').read()
+def r(a,b,n=1):
+    global s
+    assert s.count(a)==n,(a[:90],s.count(a)); s=s.replace(a,b)
+def cut(a,b,new):
+    global s
+    i=s.index(a); j=s.index(b,i); s=s[:i]+new+s[j:]
+AV=r'''
+const HEAD=(parts,col,bg)=>CLAY(`vec2 U(vec2 a,vec2 b){return a.x<b.x?a:b;}vec2 map(vec3 p){p.xz=rot(-.22)*p.xz;p.xy=rot(.05)*p.xy;vec3 s=vec3(abs(p.x),p.yz);vec2 r=vec2(ell(p-vec3(0,-1.75,-.1),vec3(1.15,.95,.8)),1.);${parts}return r;}`,`vec3 mcol(float m,vec3 p){p.xz=rot(-.22)*p.xz;p.xy=rot(.05)*p.xy;${col}}`,{ro:'vec3(0,.12,8.)',ta:'vec3(0,.12,0)',f:4.1,gloss:'.3',hi:'vec3(.5,.52,.6)',lo:'vec3(.34,.26,.28)',key:'vec3(1.6,1.45,1.3)',bg,fog:'30.,40.'});
+const EY='r=U(r,vec2(length(s-vec3(.36,.14,.80))-.105,9.-1.));';
+Object.assign(SCN,{
+ava:CLAY(`vec2 map(vec3 p){return vec2(length(p)-1.18,1.);}`,`vec3 mcol(float m,vec3 p){p.xy=rot(.5)*p.xy;float w=fbm(p.xy*1.1+vec2(fbm(p.yz*1.3),fbm(p.xz*1.4+4.))*1.6);float b=sin(w*17.+p.y*2.);vec3 c=mix(vec3(.05,.16,.20),vec3(.85,.62,.40),S(-.3,.5,b));return mix(c,vec3(.95,.88,.78),S(.6,.95,b));}`,{ro:'vec3(0,0,8.)',ta:'vec3(0)',f:4.1,gloss:'1.',bg:'mix(vec3(.05,.10,.12),vec3(.17,.27,.28),S(-1.,1.,p.y))',fog:'30.,40.'}),
+avb:HEAD(`float h=ell(p,vec3(1.02,.86,.84));h=smin(h,ell(p-vec3(0,-.26,.72),vec3(.36,.27,.58)),.22);h=smin(h,cone(s,vec3(.60,.52,-.05),vec3(.80,1.28,-.12),.36,.07),.14);r=U(r,vec2(h*.85,2.));r=U(r,vec2(length(p-vec3(0,-.14,1.27))-.115,8.));`+EY,`if(m>7.5)return vec3(.015);vec3 o=vec3(.93,.36,.08),w=vec3(.98,.92,.84);if(m<1.5)return mix(w,o,S(.35,.6,abs(p.x)));float k=S(.02,-.05,p.y+.12-.42*abs(p.x)+.25*step(9.,p.z));vec3 c=mix(o,w,k*S(-.2,.2,p.z));c=mix(c,vec3(.13,.06,.05),S(1.02,1.12,p.y));return c;`,'mix(vec3(.10,.36,.36),vec3(.42,.70,.64),S(-1.,1.,p.y))'),
+avc:HEAD(`float h=ell(p,vec3(1.03,.93,.86));h=smin(h,length((s-vec3(.76,.72,-.05))*vec3(1,1,1.5))-.33,.1);r=U(r,vec2(h*.8,2.));r=U(r,vec2(ell(p-vec3(0,-.27,.76),vec3(.42,.32,.36)),3.));r=U(r,vec2(ell(p-vec3(0,-.10,1.09),vec3(.15,.10,.09)),8.));`+EY,`if(m>7.5)return vec3(.015);vec3 b=vec3(.48,.25,.12);if(m>2.5)return vec3(.88,.70,.50);if(m>1.5&&length((vec2(abs(p.x),p.y)-vec2(.76,.72)))<.2&&p.z>0.)return vec3(.80,.52,.36);return b;`,'mix(vec3(.80,.45,.10),vec3(.98,.80,.42),S(-1.,1.,p.y))'),
+avd:HEAD(`float h=ell(p-vec3(0,-.08,0),vec3(.95,.84,.82));vec3 e=s-vec3(.40,1.02,-.1);e.xy=rot(.16)*e.xy;h=smin(h,ell(e,vec3(.23,.66,.15)),.08);r=U(r,vec2(h*.8,2.));r=U(r,vec2(ell(s-vec3(.15,-.31,.77),vec3(.21,.17,.16)),3.));r=U(r,vec2(ell(p-vec3(0,-.18,.94),vec3(.09,.065,.06)),4.));`+EY,`if(m>7.5)return vec3(.03,.015,.02);if(m>3.5)return vec3(.92,.36,.42);if(m>2.5)return vec3(1.,.97,.95);vec2 e=vec2(abs(p.x)-.44,p.y-1.05);if(m>1.5&&length(e/vec2(.12,.5))<1.&&p.z>-.06)return vec3(.96,.62,.62);return vec3(.93,.88,.86);`,'mix(vec3(.42,.28,.62),vec3(.80,.68,.92),S(-1.,1.,p.y))'),
+ave:HEAD(`float h=ell(p-vec3(0,-.05,0),vec3(1.02,.95,.84));h=smin(h,cone(s,vec3(.55,.6,.1),vec3(.80,1.12,.12),.25,.05),.2);r=U(r,vec2(h*.85,2.));r=U(r,vec2(ell(s-vec3(.38,.12,.66),vec3(.42,.42,.20)),3.));r=U(r,vec2(length(s-vec3(.36,.12,.83))-.17,8.));r=U(r,vec2(cone(p,vec3(0,-.10,.84),vec3(0,-.30,1.02),.13,.03),4.));`,`if(m>7.5)return vec3(.015);if(m>3.5)return vec3(1.,.62,.12);if(m>2.5)return mix(vec3(.98,.94,.85),vec3(.93,.74,.45),S(.30,.42,length(vec2(abs(p.x)-.38,p.y-.12))));vec3 b=vec3(.09,.30,.42);return m<1.5?mix(vec3(.85,.80,.68),b,S(.45,.6,abs(p.x))):b;`,'mix(vec3(.78,.30,.24),vec3(.98,.66,.52),S(-1.,1.,p.y))'),
+avf:HEAD(`float h=ell(p,vec3(1.03,.86,.84));h=smin(h,cone(s,vec3(.62,.50,0.),vec3(.78,1.10,-.02),.33,.07),.12);r=U(r,vec2(h*.85,2.));r=U(r,vec2(ell(s-vec3(.16,-.27,.76),vec3(.23,.18,.18)),3.));r=U(r,vec2(ell(p-vec3(0,-.13,.94),vec3(.085,.06,.06)),4.));r=U(r,vec2(length(s-vec3(.38,.13,.72))-.17,5.));r=U(r,vec2(ell(s-vec3(.375,.13,.84),vec3(.06,.125,.07)),8.));`,`if(m>7.5)return vec3(.012);if(m>4.5)return vec3(.62,.80,.20);if(m>3.5)return vec3(.92,.46,.48);if(m>2.5)return vec3(.96,.94,.92);vec3 b=vec3(.085,.09,.12);return m<1.5?mix(vec3(.94,.92,.90),b,S(.3,.45,abs(p.x))):b;`,'mix(vec3(.16,.44,.30),vec3(.60,.82,.58),S(-1.,1.,p.y))')
+});
+'''
+r("const LOW=",AV+"const LOW=")
+open(f,'w',encoding='utf-8').write(s)

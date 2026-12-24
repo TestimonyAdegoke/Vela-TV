@@ -1,0 +1,105 @@
+# Vela
+
+A TV interface with family profiles, screen time, rewards and 18 looks. It runs in three ways:
+
+- **Preview:** `index.html` on its own, with a sample family saved in one browser. `python studio/pack.py` builds `dist/`.
+- **With accounts and sync:** the same page served by `server/server.js`.
+- **On a TV:** the Android app in `android/`, which opens and limits the TV's real apps.
+
+## Run it with accounts
+
+Needs Node 24 or newer and Postgres 15 or newer installed (it uses its own private database in `server/data/pg`, never yours).
+
+    npm install
+    npm start
+
+- Parent: http://localhost:8770/
+- TV: http://localhost:8770/tv
+
+Create an account, add a child, then open the TV page and enter its code under Family account > Add a TV.
+Both pages can be open in the same browser. Run the checks with `npm test`.
+
+## The Android TV app
+
+Needs Android 8 or newer. In PowerShell, from the `android` folder:
+
+    $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+    .\gradlew.bat --offline assembleDebug
+
+The app lands in `android/app/build/outputs/apk/debug/app-debug.apk` and uses the live site, https://vela-family-tv.vercel.app.
+To use the server on this computer from an emulator instead, add `"-PvelaServer=http://10.0.2.2:8770"`.
+
+If Gradle says "Unable to establish loopback connection", set this first and use a folder that exists:
+`$env:JAVA_TOOL_OPTIONS = '"-Djdk.net.unixdomain.tmpdir=C:/Users/Public"'`
+
+**On a real TV, at home, for testing only** (not yet tried on a real TV). Use this computer's address on your Wi-Fi:
+
+    # terminal 1, from the main folder
+    $env:HOST = "0.0.0.0"; npm start
+    # terminal 2, from the android folder
+    .\gradlew.bat --offline assembleDebug "-PvelaServer=http://192.168.1.20:8770"
+    adb connect <TV address>
+    adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+This sends passwords over your Wi-Fi without encryption, so use a throwaway account. Release builds insist on https.
+
+Then link the TV, and turn on **Parents > Settings > This TV > App protection**.
+
+- `MainActivity` shows the interface. It is packed inside the app, so it starts without internet.
+- `GuardService` sees which app is open, counts time, and closes apps that are not allowed. `Policy` holds the rules;
+  `app/src/test/PolicyTest.java` checks them and says how to run it.
+- After the TV sleeps or restarts, someone has to choose who is watching. Parents need the PIN.
+- Limits: some Google TV models do not let another app replace the home screen. Casting is received by the TV's own
+  Google Cast. Time in picture-in-picture is not counted. Until protection is on, only Vela's own screens are limited.
+
+## Online: Vercel and Neon
+
+Live at https://vela-family-tv.vercel.app (Vercel project `vela-family-tv`). By invitation: the code is in `deploy/invite-code.txt`.
+
+`vercel.json` sends every page and request to `api/index.js`, in Frankfurt (`fra1`). Pictures and scripts come from Vercel's network.
+The Neon database is in Frankfurt (`aws-eu-central-1`) too. Keep the two close.
+
+Settings in the Vercel project:
+
+- `DATABASE_URL`: Neon's **pooled** connection address. Added for you when Neon is connected from Vercel's Storage page.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (optional): turn on the Google Photos button. In Google Cloud: enable **Google Photos Picker API**, set up the consent screen with the scope `photospicker.mediaitems.readonly`, create an OAuth client of type **Web application**, and add the site's address with a final `/` as its redirect URI. Google must review the app before the public can use it; until then only the test users you list can.
+- `VELA_INVITE`: the code people need to create an account. Without it nobody can join. `VELA_SIGNUP=open` lets anyone.
+
+To release a change, run `vercel deploy --prod` from the main folder. `server/build.js` creates missing tables on each release.
+`.vercelignore` keeps local databases, codes and the TV app on this computer.
+
+- Screens ask for news every 4 seconds while a child is using the TV or a parent is using their phone, less often
+  otherwise, and not at all while hidden or asleep. That is what uses up plan allowances.
+- Vercel's free plan is for personal projects. A paid service needs Pro.
+
+## How it works
+
+- `app/shared.js` holds the family record and every way it can change. The server and the interface both use it.
+- `app/live.js` connects the interface: sign-in, pairing, live updates, offline catch-up.
+- `server/server.js` handles accounts and requests; `server/db.js` keeps them in Postgres. Never share or commit `DATABASE_URL`.
+- Devices send small changes, not whole records, so two TVs cannot overwrite each other.
+- The server checks the parent PIN. Until it is entered, a TV can only count time, ask, report a finished task and change looks.
+
+## Before real families use it
+
+- Keep it invitation-only until the rest of this list is done.
+- Add email: confirming addresses and resetting forgotten passwords. There is no reset today.
+- Choose a Neon plan with enough restore history; the free one reaches back up to 6 hours.
+- Get legal advice on children's data (COPPA, GDPR and similar) and write a privacy policy.
+- Billing is not connected. Every account is on the draft Family plan.
+- The Android app needs the Play Store's accessibility declaration for parental controls, and a signing key.
+
+## The TV's home screen
+
+- Apps are ordered by how often each profile opens them in Vela. Uses count for less as they get older.
+- "Keep watching" and the rows named after apps come from Android TV's shared listing (`Shows.java`). A parent agrees once on the TV. It stays on the TV and is never sent to the account server. Apps decide what they put there, and some put nothing.
+- Children see only apps a parent allowed, and only items marked as suitable for young children.
+- Every app is shown by its own logo, drawn as a solid object from the artwork inside the installed app (`Logo.java`). Nothing is downloaded or bundled. An icon that is a picture and not a logo becomes a rounded block.
+- A profile can have a photo. The phone cuts it to a 480-pixel square before sending it. The server keeps it in the `photos` table and only serves it to that family's devices.
+- The photo frame starts when the TV is idle. A family can keep 100 photos, resized to at most 1920 by 1440 on the phone, in the `frames` table. The settings are in the family record under `home`; `server/google.js` copies photos picked in Google Photos and then gives its access back.
+- `FrameDream.java` is the same frame as the TV's screen saver, for when another app is left idle. It has to be chosen once in the TV's settings.
+- On the TV the page has the class `lite`: no blur, no endless motion, only moves and fades. `put()` in `index.html` changes just the parts that differ, so a sync does not make the screen blink. Keep new effects out of `lite`.
+- Painting is what a TV's graphics chip is slowest at, so nothing on the home screen is painted twice. Each card is its own layer, and `app/paint.js` prepares the wallpaper and the big pictures in the background (black bars cut off, fades and veil painted in). If you change `.scn.wall::after` or a look's veil, change `paint.js` too. Measure on a real TV: an emulator does not show this.
+- The website has one page per subject (`over`, `parents`, `frame`, `look`, `tvs`, `acct` in `index.html`), with the class `site` on the body. The TV keeps its own menu.
+- `app/art.js` lists the photo frame's art: public-domain (CC0) works from the Cleveland Museum of Art, each looked at before it was added. `/api/art` fetches only works on that list. Online, Vercel makes copies in two sizes (`images` in `vercel.json`).
+- Update the server before the TV app: an older server refuses settings it does not know.

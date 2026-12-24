@@ -1,0 +1,4 @@
+/* Runs on Vercel before each release: puts the pictures and scripts where its network serves them, and creates any missing tables. */
+const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..'), to = path.join(root, 'public');
+for (const [d, ext] of [['img', '.jpg'], ['app', '.js']]) { fs.mkdirSync(path.join(to, d), { recursive: true }); for (const f of fs.readdirSync(path.join(root, d)).filter(f => f.endsWith(ext))) fs.copyFileSync(path.join(root, d, f), path.join(to, d, f)); }
+const { setup, close } = require('./db.js'); setup().then(close).then(() => console.log('Files and tables are ready. Database:', new URL(process.env.DATABASE_URL).hostname.replace(/^[^.]+\./, '')), e => { console.error('Could not prepare the database:', e.message); process.exit(1); });
