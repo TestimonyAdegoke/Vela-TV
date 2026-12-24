@@ -31,7 +31,7 @@ const limit = async (key, max, ms) => {
   if (r.n > max) throw new Fail(429, 'Too many tries. Wait a few minutes and try again.', 'slow');
   if (Math.random() < .02) await tidy();
 };
-const tidy = async () => { const now = Date.now(); for (const [q, t] of [['limits WHERE ends<$1', now], ['pairings WHERE expires<$1', now], ['sessions WHERE expires<$1', now], ['applied WHERE at<$1', now - 30 * DAY]]) await db.run('DELETE FROM ' + q, t); };
+const tidy = async () => { const now = Date.now(); for (const [q, t] of [['limits WHERE ends<$1', now], ['pairings WHERE expires<$1', now], ['sessions WHERE expires<$1', now], ['applied WHERE at<$1', now - 30 * DAY]]) await db.run('DELETE FROM ' + q, t); await Watch.tidy(); };
 
 /* ---------- Checks on what people type ---------- */
 const str = (x, max) => typeof x === 'string' && x.length <= max ? x : '';
@@ -51,7 +51,7 @@ const setCookie = (res, kind, t) => res.appendHeader('Set-Cookie', `${COOKIE[kin
 const newSession = async (t, res, account, kind, name) => { const k = token(), now = Date.now(); await t.run('INSERT INTO sessions(id,hash,account,kind,name,created,seen,expires) VALUES($1,$2,$3,$4,$5,$6,$6,$7)', uid(), sha(k), account, kind, name, now, now + LIFE[kind]); return () => setCookie(res, kind, k); };
 const session = async (req, kind) => {
   const m = (req.headers.cookie || '').match(new RegExp('(?:^|; )' + COOKIE[kind] + '=([\\w-]{20,})')); if (!m) return null;
-  const now = Date.now(), s = await db.one('SELECT s.*, a.rev, h.v AS hv, h.checked AS hc FROM sessions s JOIN accounts a ON a.id=s.account LEFT JOIN havens h ON h.account=s.account WHERE s.hash=$1 AND s.kind=$2 AND s.expires>$3', sha(m[1]), kind, now);
+  const now = Date.now(), s = await db.one('SELECT s.*, a.rev, a.wv, h.v AS hv, h.checked AS hc FROM sessions s JOIN accounts a ON a.id=s.account LEFT JOIN havens h ON h.account=s.account WHERE s.hash=$1 AND s.kind=$2 AND s.expires>$3', sha(m[1]), kind, now);
   if (s && now - s.seen > 15e3) await db.run('UPDATE sessions SET seen=$1 WHERE id=$2', now, s.id);
   return s || null;
 };
@@ -60,13 +60,13 @@ const isOpen = s => s.kind === 'phone' || s.unlocked > Date.now();
 /* ---------- The family record ---------- */
 // Screens ask "anything new?" every few seconds. The mark changes when the record does, or when a TV comes, goes or is added.
 const tvs = (t, id) => t.all("SELECT id,name,seen>$2 AS on FROM sessions WHERE account=$1 AND kind='tv' AND expires>$3 ORDER BY created", id, Date.now() - 45e3, Date.now());
-const mark = (rev, list, hv) => rev + '.' + list.map(x => x.id.slice(0, 8) + (x.on ? 1 : 0)).join('.') + (hv ? '.h' + hv : '');
-const news = async (t, id) => { const [a, h, list] = [await t.one('SELECT rev FROM accounts WHERE id=$1', id), await t.one('SELECT v FROM havens WHERE account=$1', id), await tvs(t, id)]; return mark(a?.rev, list, h?.v); };
+const mark = (rev, list, hv, wv) => rev + '.' + list.map(x => x.id.slice(0, 8) + (x.on ? 1 : 0)).join('.') + (hv ? '.h' + hv : '') + (wv ? '.w' + wv : '');
+const news = async (t, id) => { const [a, h, list] = [await t.one('SELECT rev,wv FROM accounts WHERE id=$1', id), await t.one('SELECT v FROM havens WHERE account=$1', id), await tvs(t, id)]; return mark(a?.rev, list, h?.v, a?.wv); };
 // "hold" makes other changes to the same family wait their turn until this one is saved.
 const load = async (t, id, hold) => { const a = await t.one('SELECT * FROM accounts WHERE id=$1' + (hold ? ' FOR UPDATE' : ''), id); if (!a) throw new Fail(401, 'Sign in again.', 'auth'); a.doc = V.fix(a.doc); return a; };
 const store = async (t, a, doc) => { a.doc = doc; a.rev++; await t.run('UPDATE accounts SET doc=$1, rev=$2 WHERE id=$3', JSON.stringify(doc), a.rev, a.id); };
 const view = (a, s, list, hv, haven) => ({
-  rev: a.rev, mark: mark(a.rev, list, hv), haven, doc: a.doc, open: isOpen(s),
+  rev: a.rev, mark: mark(a.rev, list, hv, a.wv), wv: a.wv, haven, doc: a.doc, open: isOpen(s),
   acct: { plan: a.plan, tvs: list.map(t => ({ id: t.id, n: t.name, here: t.id === s.id, on: t.on })), ...(s.kind === 'phone' ? { email: a.email } : {}) }
 });
 
@@ -94,7 +94,7 @@ async function sync(s, body) {
     }
     if (done.length) await t.run('INSERT INTO applied(session,gid,at) SELECT $1, g, $3 FROM unnest($2::text[]) g', s.id, done, Date.now());
     const ids = d => [...V.adults(d).map(x => x[0]), ...d.kids.map(k => k.id)], who = ids(doc);
-    if (ids(a.doc).some(i => !who.includes(i))) await t.run('DELETE FROM photos WHERE account=$1 AND NOT who=ANY($2)', a.id, who);
+    if (ids(a.doc).some(i => !who.includes(i))) { await t.run('DELETE FROM photos WHERE account=$1 AND NOT who=ANY($2)', a.id, who); await Watch.forget(t, a.id, doc.kids.map(k => k.id)); }
     if (doc !== a.doc) await store(t, a, doc);
     if (s.kind === 'tv' && open && done.length) await t.run('UPDATE sessions SET unlocked=$1 WHERE id=$2 AND unlocked>0', Date.now() + 15 * MIN, s.id);
     return { ...view(a, s, await tvs(t, a.id), s.hv, await Haven.view(t, a.id)), results };
@@ -108,8 +108,10 @@ const parent = s => { need(s); if (!isOpen(s)) throw new Fail(403, 'Enter the pa
 
 const Haven = require('./haven.js')({ need, parent, limit, load, store, db, tx, Fail, str, today, isOpen, V, MIN });
 
+const Watch = require('./watch.js')({ need, parent, limit, load, db, tx, Fail, str, uid, V, MIN, DAY });
+
 const API = {
-  ...Haven.api,
+  ...Haven.api, ...Watch.api,
   async signup({ body, res, ip }) {
     await limit('signup:' + ip, 20, 60 * MIN);
     if (SIGNUP === 'closed') throw new Fail(403, 'New accounts are not open yet.', 'invite');
@@ -222,7 +224,7 @@ async function handle(req, res) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (p === '/') return page(res, 'phone');
       if (p === '/tv') return page(res, 'tv');
-      if (p === '/api/changes') { const s = need(await session(req, url.searchParams.get('as') === 'tv' ? 'tv' : 'phone')); if (await Haven.refresh(s, url.searchParams.has('b'))) return json({ mark: await news(db, s.account) }); return json({ mark: mark(s.rev, await tvs(db, s.account), s.hv) }); }
+      if (p === '/api/changes') { const s = need(await session(req, url.searchParams.get('as') === 'tv' ? 'tv' : 'phone')); if (await Haven.refresh(s, url.searchParams.has('b'))) return json({ mark: await news(db, s.account) }); return json({ mark: mark(s.rev, await tvs(db, s.account), s.hv, s.wv) }); }
       if (p === '/api/photo') { // only for this family's own devices
         const s = need(await session(req, url.searchParams.get('as') === 'tv' ? 'tv' : 'phone')), id = str(url.searchParams.get('id'), 40), x = await db.one(`SELECT data FROM photos WHERE account=$1 AND id=$2 UNION ALL SELECT ${url.searchParams.has('s') ? 'thumb' : 'data'} FROM frames WHERE account=$1 AND id=$2`, s.account, id); if (!x) throw new Fail(404, 'Not found.');
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(x.data);

@@ -14,8 +14,10 @@ import java.security.SecureRandom;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -33,16 +35,16 @@ final class Store {
 
     private Store(Context c) {
         p = c.getSharedPreferences("vela", Context.MODE_PRIVATE);
-        try { doc = new JSONObject(p.getString("doc", "")); } catch (JSONException e) { doc = null; }
+        try { doc = new JSONObject(p.getString("doc", "")); } catch (JSONException e) { doc = null; } rules(); seen();
         // After the TV restarts, someone has to say who is watching.
         int boot = Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
         if (boot != p.getInt("boot", -1)) p.edit().putInt("boot", boot).putString("profile", "none").apply();
     }
 
     synchronized void record(String json) {
-        try { doc = json.isEmpty() ? null : new JSONObject(json); } catch (JSONException e) { return; }
+        try { doc = json.isEmpty() ? null : new JSONObject(json); } catch (JSONException e) { return; } rules();
         SharedPreferences.Editor e = p.edit().putString("doc", json);
-        if (json.isEmpty()) e.remove("waiting").remove("pin").remove("pinbad").remove("pinuntil"); // unlinked: keep nothing about the family
+        if (json.isEmpty()) { watch.items.clear(); e.remove("watched"); } if (json.isEmpty()) e.remove("waiting").remove("pin").remove("pinbad").remove("pinuntil"); // unlinked: keep nothing about the family
         e.apply();
     }
     synchronized String profile() { return p.getString("profile", "adult"); }
@@ -91,6 +93,40 @@ final class Store {
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
+    /* ---------- What a child watches, and what is blocked ---------- */
+    private final Watch watch = new Watch(); private long wrote; private volatile List<Policy.Rule> rules = List.of();
+    private void rules() {
+        List<Policy.Rule> l = new ArrayList<>(); JSONArray a = doc == null ? null : doc.optJSONArray("rules");
+        for (int i = 0; a != null && i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o == null) continue; Policy.Rule r = new Policy.Rule(); r.block = "block".equals(o.optString("act")); r.by = o.optString("by"); r.value = o.optString("v"); r.channel = o.optString("c"); r.app = o.optString("p"); r.who = o.optString("who"); l.add(r); }
+        rules = l;
+    }
+    boolean blocked(String kid, String app, String title, String channel) { return Policy.blocked(rules, kid, app, title, channel); }
+    private void seen() {
+        try { JSONArray a = new JSONArray(p.getString("watched", "[]")); for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); Watch.Item x = new Watch.Item(); x.id = o.getString("id"); x.kid = o.getString("kid"); x.app = o.getString("p"); x.title = o.getString("t"); x.by = o.getString("c"); x.at = o.getLong("at"); x.last = o.getLong("last"); x.ms = o.getLong("s") * 1000; x.sent = o.getLong("sent"); x.held = o.getBoolean("held"); watch.items.add(x); } } catch (JSONException e) { watch.items.clear(); }
+    }
+    private static JSONObject out(Watch.Item x) throws JSONException { return new JSONObject().put("id", x.id).put("kid", x.kid).put("p", x.app).put("t", x.title).put("c", x.by).put("at", x.at).put("s", x.seconds()).put("held", x.held); }
+    private void keep() { try { JSONArray a = new JSONArray(); for (Watch.Item x : watch.items) a.put(out(x).put("last", x.last).put("sent", x.sent)); p.edit().putString("watched", a.toString()).apply(); } catch (JSONException e) { throw new IllegalStateException(e); } }
+    /** Adds time to what is playing, unless the family has turned history off. Written down every ten seconds, not every second. */
+    synchronized void watched(String kid, String app, String title, String by, long ms, boolean held) {
+        if (doc == null || frame().optInt("hist", 1) == 0) return; long now = System.currentTimeMillis(); watch.tick(kid, app, title, by, now, ms, held); if (held || Math.abs(now - wrote) > 10000) { wrote = now; keep(); }
+    }
+    /** Sends what is new in the history. An item that is sent again with more time replaces itself on the server. */
+    private void tell(String cookie) throws java.io.IOException, JSONException {
+        List<Watch.Item> l; List<Long> stamps = new ArrayList<>(); JSONArray a = new JSONArray();
+        synchronized (this) { l = watch.due(); for (Watch.Item x : l) { a.put(out(x)); stamps.add(x.stamp()); } } if (l.isEmpty()) return;
+        if (post("/api/watch/add", new JSONObject().put("items", a), cookie) == null) return;
+        synchronized (this) { for (int i = 0; i < l.size(); i++) l.get(i).sent = stamps.get(i); keep(); }
+    }
+    synchronized boolean untold() { return !watch.due().isEmpty(); }
+    private static JSONObject post(String path, JSONObject body, String cookie) throws java.io.IOException, JSONException {
+        HttpURLConnection c = (HttpURLConnection) new URL(BuildConfig.SERVER + path).openConnection();
+        try {
+            c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Origin", BuildConfig.SERVER); c.setRequestProperty("X-Vela", "tv"); c.setRequestProperty("Cookie", cookie);
+            c.getOutputStream().write(body.toString().getBytes(StandardCharsets.UTF_8)); return c.getResponseCode() == 200 ? new JSONObject(read(c.getInputStream())) : null;
+        } finally { c.disconnect(); }
+    }
+
     /** Whether the record changed since it was last fetched. A small question, so it can be asked often. */
     boolean news() {
         String cookie = CookieManager.getInstance().getCookie(BuildConfig.SERVER); if (cookie == null || !cookie.contains("vela_tv=")) return false;
@@ -104,7 +140,6 @@ final class Store {
     /** Sends waiting time and fetches the newest record. Runs off the main thread. */
     boolean sync() {
         String cookie = CookieManager.getInstance().getCookie(BuildConfig.SERVER); if (cookie == null || !cookie.contains("vela_tv=")) return false;
-        HttpURLConnection c = null;
         try {
             JSONArray groups = new JSONArray(); HashSet<String> ids = new HashSet<>();
             synchronized (this) {
@@ -112,20 +147,15 @@ final class Store {
                 for (int i = 0; i < a.length() && i < 100; i++) { JSONObject g = a.getJSONObject(i).put("sent", true); ids.add(g.getString("id")); groups.put(new JSONObject().put("id", g.getString("id")).put("ops", new JSONArray().put(new JSONArray().put("used").put(g.getString("kid")).put(g.getLong("n")).put(g.getString("day"))))); }
                 p.edit().putString("waiting", a.toString()).apply();
             }
-            c = (HttpURLConnection) new URL(BuildConfig.SERVER + "/api/sync").openConnection();
-            c.setConnectTimeout(8000); c.setReadTimeout(8000); c.setRequestMethod("POST"); c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Origin", BuildConfig.SERVER); c.setRequestProperty("X-Vela", "tv"); c.setRequestProperty("Cookie", cookie);
-            c.getOutputStream().write(new JSONObject().put("groups", groups).toString().getBytes(StandardCharsets.UTF_8));
-            if (c.getResponseCode() != 200) return false;
-            JSONObject r = new JSONObject(read(c.getInputStream()));
+            JSONObject r = post("/api/sync", new JSONObject().put("groups", groups), cookie); if (r == null) return false;
             synchronized (this) {
                 JSONArray a = waiting(), rest = new JSONArray(); for (int i = 0; i < a.length(); i++) if (!ids.contains(a.getJSONObject(i).getString("id"))) rest.put(a.get(i));
                 p.edit().putString("waiting", rest.toString()).apply();
                 mark = r.optString("mark");
                 if (doc != null) record(r.getJSONObject("doc").toString()); // null means the TV was unlinked meanwhile
             }
-            return true;
-        } catch (java.io.IOException | JSONException e) { return false; } finally { if (c != null) c.disconnect(); }
+            tell(cookie); return true;
+        } catch (java.io.IOException | JSONException e) { return false; }
     }
     static String read(InputStream in) throws java.io.IOException {
         ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n); in.close(); return o.toString("UTF-8");

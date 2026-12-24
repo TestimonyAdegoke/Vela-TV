@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i); String why = i.getStringExtra("why");
-        if (why != null) js("blocked(" + JSONObject.quote(why) + "," + JSONObject.quote(String.valueOf(i.getStringExtra("app"))) + ")"); else if (i.hasCategory(Intent.CATEGORY_HOME)) js("home()");
+        if (why != null) js("blocked(" + JSONObject.quote(why) + "," + JSONObject.quote(String.valueOf(i.getStringExtra("app"))) + "," + JSONObject.quote(String.valueOf(i.getStringExtra("title"))) + ")"); else if (i.hasCategory(Intent.CATEGORY_HOME)) js("home()");
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
         /** Whether Vela is the TV's own screen saver, so the frame also appears after other apps. */
         @JavascriptInterface public boolean saver() { String c = Settings.Secure.getString(getContentResolver(), "screensaver_components"); return c != null && c.contains(getPackageName() + "/"); }
         @JavascriptInterface public String apps() { return Apps.list(MainActivity.this); }
-        @JavascriptInterface public String status() { try { return new JSONObject().put("guard", guarded()).put("home", isHome()).toString(); } catch (JSONException e) { return "{}"; } }
+        @JavascriptInterface public String status() { try { return new JSONObject().put("guard", guarded()).put("home", isHome()).put("titles", Titles.allowed(MainActivity.this)).toString(); } catch (JSONException e) { return "{}"; } }
         @JavascriptInterface public void record(String json) { store.record(json); }
         @JavascriptInterface public void profile(String id) { store.profile(id); }
         @JavascriptInterface public boolean needsWho() { return "none".equals(store.profile()); }
@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean open(String pkg) { Intent i = Apps.launch(getPackageManager(), pkg); return i != null && start(i); }
         @JavascriptInterface public void settings(String what) {
             if (store.active() && !"adult".equals(store.profile())) return;
+            if ("titles".equals(what) && (start(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) || start(new Intent(Settings.ACTION_APPLICATION_SETTINGS)))) return; // many TVs have no page of its own for this
             if (!start(new Intent("guard".equals(what) ? Settings.ACTION_ACCESSIBILITY_SETTINGS : "home".equals(what) ? Settings.ACTION_HOME_SETTINGS : "saver".equals(what) ? Settings.ACTION_DREAM_SETTINGS : Settings.ACTION_SETTINGS))) start(new Intent(Settings.ACTION_SETTINGS));
         }
         private boolean start(Intent i) { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (ActivityNotFoundException | SecurityException e) { return false; } }

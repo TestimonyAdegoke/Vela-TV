@@ -3,7 +3,7 @@
 window.VelaLive = (() => {
   const V = window.VelaShared, mode = window.VELA.mode, tv = mode === 'tv', KEY = 'vela-live-' + mode;
   const cid = crypto.getRandomValues(new Uint32Array(2)).join('');
-  const N = window.VelaNative; let X, shadow, out = [], rev = 0, me = 'adult', ph = {}, busy = 0, again = 0, timer, hv = null, pend = [], acting = 0, wait = 0, linked = 0, offline = 0, dirty = 0, unlocked = 0, mark = '', asking = 0, askedAt = 0, touched = Date.now(), asked = 0, gen = 0;
+  const N = window.VelaNative; let X, shadow, out = [], rev = 0, me = 'adult', ph = {}, busy = 0, again = 0, timer, hv = null, pend = [], acting = 0, wait = 0, linked = 0, offline = 0, dirty = 0, unlocked = 0, mark = '', asking = 0, askedAt = 0, touched = Date.now(), asked = 0, gen = 0, wv = 0, wt = null, wAt = 0, wBusy = 0;
 
   const ME = 'vela-me'; // which parent uses this phone or computer
   async function api(name, body = {}) {
@@ -17,7 +17,7 @@ window.VelaLive = (() => {
   const all = S => [...V.adults(S), ...S.kids.map(k => [k.id, k])], grown = id => !!V.adult(X.S, id);
   const build = (doc, acct) => {
     doc = V.fix(V.clone(doc)); const known = l => ({ ...l, k: X?.LOOKS[l.k] || !X ? l.k : 'clear' });
-    const S = { v: 1, v4: 1, me, pin: '', fast: 0, draft: X?.S.draft || '', day: doc.day, adult: doc.adult, parents: doc.parents, kids: doc.kids, saved: doc.saved, prog: doc.prog, tvapps: doc.tvapps, home: doc.home, frame: doc.frame, picks: doc.picks, req: X ? doc.req.filter(r => r.t !== 'title' || X.byId(r.v)) : doc.req, acct, haven: hv && V.clone(hv) };
+    const S = { v: 1, v4: 1, me, pin: '', fast: 0, draft: X?.S.draft || '', day: doc.day, adult: doc.adult, parents: doc.parents, kids: doc.kids, saved: doc.saved, prog: doc.prog, tvapps: doc.tvapps, home: doc.home, frame: doc.frame, picks: doc.picks, rules: doc.rules, req: X ? doc.req.filter(r => r.t !== 'title' || X.byId(r.v)) : doc.req, acct, haven: hv && V.clone(hv) };
     if (S.haven) for (const p of pend) p.f(S.haven.board);
     for (const [id, p] of all(S)) {
       p.look = known(p.look); if (X && !(id in X.photo)) try { X.photo[id] = localStorage.getItem('vela-photo-' + id); } catch { }
@@ -25,7 +25,7 @@ window.VelaLive = (() => {
     }
     S.prog[me] ??= {}; return S;
   };
-  const shared = () => { const S = X.S; return V.fix({ ...V.clone({ day: S.day, adult: S.adult, parents: S.parents, kids: S.kids, req: S.req, saved: S.saved, prog: S.prog, tvapps: S.tvapps, home: S.home, frame: S.frame, picks: S.picks }) }); };
+  const shared = () => { const S = X.S; return V.fix({ ...V.clone({ day: S.day, adult: S.adult, parents: S.parents, kids: S.kids, req: S.req, saved: S.saved, prog: S.prog, tvapps: S.tvapps, home: S.home, frame: S.frame, picks: S.picks, rules: S.rules }) }); };
   const blank = () => build(V.newDoc(new Date().toLocaleDateString('en-CA')), { plan: 'Family', tvs: [] });
   const keep = () => { if (N) { N.record(linked ? JSON.stringify(shadow) : ''); N.profile(X.must() ? 'none' : grown(X.S.me) ? 'adult' : X.S.me); } if (tv && linked) try { localStorage.setItem(KEY, JSON.stringify({ me, ph, rev, doc: shadow, acct: X.S.acct, out, hv })); } catch { } };
 
@@ -61,7 +61,7 @@ window.VelaLive = (() => {
 
   /* ---------- Incoming changes ---------- */
   const live = () => tv ? X.v() === 'parents' : ['over', 'parents', 'tvs'].includes(X.v()); // pages that show minutes or which TVs are on
-  const steady = S => JSON.stringify([S.haven && { ...S.haven, at: 0 }, S.adult, S.parents, S.saved, S.req, live() ? S.acct : S.acct.tvs.map(t => t.n), S.tvapps, S.home, S.frame, S.picks, S.kids.map(k => ({ ...k, used: 0 }))]);
+  const steady = S => JSON.stringify([S.haven && { ...S.haven, at: 0 }, S.adult, S.parents, S.saved, S.req, live() ? S.acct : S.acct.tvs.map(t => t.n), S.tvapps, S.home, S.frame, S.picks, S.rules, S.kids.map(k => ({ ...k, used: 0 }))]);
   function accept(r, force) {
     if (r.rev < rev) return; queue(); rev = r.rev; mark = r.mark; hv = r.haven || null; pend = pend.filter(p => !p.done);
     let doc = r.doc; for (const g of out) try { doc = V.apply(doc, g.ops); } catch { }
@@ -70,9 +70,9 @@ window.VelaLive = (() => {
     X.S = build(doc, r.acct); shadow = shared(); keep();
     const k = X.S.kids.find(k => k.id === me);
     if (k && kid) { const t = k.ok.find(x => !kid.ok.includes(x)); if (t && X.byId(t)) X.toast(X.byId(t).t + ' is approved'); else if (k.bonus > kid.bonus && X.left(k) > left + 60) X.toast('You have more time: ' + X.dur(X.left(k) / 60)); }
-    if (gone) { X.home('who'); X.render(); } else if (force || before !== steady(X.S) || live()) draw(); report();
+    if (gone) { X.home('who'); X.render(); } else if (force || before !== steady(X.S) || live()) draw(); report(); if (!tv && r.wv !== wv) { wv = r.wv; loadWatch(); }
   }
-  const typing = () => document.activeElement?.matches?.('main input');
+  const typing = () => document.activeElement?.matches?.('main input,#ov input');
   const draw = () => { if (typing()) dirty = 1; else X.render(); };
   document.addEventListener('focusout', () => setTimeout(() => { if (dirty && !typing()) { dirty = 0; X.render(); } }, 150));
   document.addEventListener('visibilitychange', () => { if (linked) sync(); });
@@ -86,7 +86,14 @@ window.VelaLive = (() => {
   }
   const pace = () => offline ? 1e4 : tv ? (grown(me) ? 15e3 : 4e3) : Date.now() - touched < 18e4 ? 4e3 : 3e4;
   for (const e of ['pointerdown', 'keydown']) document.addEventListener(e, () => touched = Date.now(), true);
-  setInterval(() => { if (linked && !document.hidden && Date.now() - askedAt >= pace() - 200) check(); }, 1e3);
+  setInterval(() => { if (linked && !document.hidden && X.watching() && Date.now() - wAt > 1e4) loadWatch(); if (linked && !document.hidden && Date.now() - askedAt >= pace() - 200) check(); }, 1e3);
+
+  /* What the children watched and what parents said about it. Not part of the record: only parents may read it, so it is fetched when needed and never kept on a TV. */
+  async function loadWatch() {
+    if (!linked || wBusy) return; wBusy = 1; wAt = Date.now();
+    try { const r = await api('watch/list'); if (!linked) return; const was = JSON.stringify(wt); wt = r; if (JSON.stringify(r) !== was) draw(); } catch (e) { if (e.code === 'auth') ended(); else if (!wt && X.watching() && e.code !== 'locked') { wt = null; X.toast(e.message); } } finally { wBusy = 0; }
+  }
+  const tell = (name, body) => said(api('watch/' + name, body).then(() => { wBusy = 0; return loadWatch(); }));
 
   /* ---------- Parent PIN on a TV: checked by the server ---------- */
   // away: only choosing a profile, which must still work when the internet is down. The Android app then checks the last PIN that worked.
@@ -100,11 +107,11 @@ window.VelaLive = (() => {
   /* What this TV has installed, for the parent's phone. */
   function report() {
     if (!N || !linked) return; const id = X.S.acct.tvs.find(t => t.here)?.id; if (!id) return;
-    const d = { apps: X.here().filter(a => !a.s).map(a => ({ p: a.p, n: a.n })), guard: JSON.parse(N.status()).guard }, was = X.S.tvapps[id];
+    const on = JSON.parse(N.status()), d = { apps: X.here().filter(a => !a.s).map(a => ({ p: a.p, n: a.n })), guard: on.guard, ...(on.titles ? { titles: true } : {}) }, was = X.S.tvapps[id];
     if (JSON.stringify(was) !== JSON.stringify(d) && !out.some(g => g.d)) { out.push({ id: uid(), d: 1, ops: [['device', d]] }); sync(); }
   }
   function relock() {
-    if (!tv || !unlocked || X.v() === 'parents' || X.v() === 'board' && X.opened() || X.asking()) return; unlocked = 0;
+    if (!tv || !unlocked || X.v() === 'parents' || X.v() === 'board' && X.opened() || X.asking()) return; unlocked = 0; wt = null;
     const go = () => { if (unlocked || !linked) return; if (busy || acting || out.some(g => !g.m)) { if (!offline) setTimeout(go, 150); } else api('lock').catch(() => { }); }; go();
   }
 
@@ -142,10 +149,10 @@ window.VelaLive = (() => {
 
   /* ---------- Starting and ending ---------- */
   async function begin(first) {
-    const r = await api('sync', { groups: [] }); hide(); asked++; if (!tv) { const i = localStorage.getItem(ME); me = V.adult(V.fix(r.doc), i) ? i : 'adult'; } linked = 1; rev = 0; out = []; shadow = shared(); hv = r.haven || null; pend = []; X.S = build(r.doc, r.acct); shadow = shared(); rev = r.rev; keep(); X.home(first); X.render(); mark = r.mark; report(); if (from) googleBack();
+    const r = await api('sync', { groups: [] }); hide(); asked++; if (!tv) { const i = localStorage.getItem(ME); me = V.adult(V.fix(r.doc), i) ? i : 'adult'; } linked = 1; rev = 0; out = []; shadow = shared(); hv = r.haven || null; pend = []; X.S = build(r.doc, r.acct); shadow = shared(); rev = r.rev; keep(); X.home(first); X.render(); mark = r.mark; report(); if (!tv) { wv = r.wv; loadWatch(); } if (from) googleBack();
   }
   function ended() {
-    if (!linked) return; linked = 0; mark = ''; clearTimeout(timer); timer = 0; out = []; rev = 0; me = 'adult'; unlocked = 0; ph = {}; hv = null; pend = [];
+    if (!linked) return; linked = 0; mark = ''; wt = null; clearTimeout(timer); timer = 0; out = []; rev = 0; me = 'adult'; unlocked = 0; ph = {}; hv = null; pend = [];
     try { for (const k of Object.keys(localStorage)) if (k === KEY || tv && k.startsWith('vela-photo-')) localStorage.removeItem(k); } catch { } for (const k in X.photo) delete X.photo[k];
     X.must(0); X.S = blank(); keep(); X.home(); X.render(); tv ? pairing() : signin('');
   }
@@ -166,7 +173,7 @@ window.VelaLive = (() => {
     shows: () => { if (!gate.className) X.shows(); },
     who: () => { who(); if (X.must()) { X.home(); X.render(); keep(); } },
     resume: () => { X.resume(); who(); if (!gate.className) X.render(); setTimeout(() => { if (X.loadApps() && !gate.className) X.render(); if (linked) sync(); report(); }, 350); }, // draws first, then looks what is new
-    blocked: (why, p) => { if (gate.className) return; X.home(); if (why === 'app') X.ask(p); X.render(); }
+    blocked: (why, p, t) => { if (gate.className) return; X.home(); if (why === 'app') X.ask(p); if (why === 'show') X.held(t); X.render(); }
   }; };
 
   /* ---------- Family account and TVs: two pages on the website, one on a TV ---------- */
@@ -225,5 +232,5 @@ window.VelaLive = (() => {
   function dream(x) { X = x; X.S = blank(); try { const c = JSON.parse(localStorage.getItem(KEY)); if (c?.doc) { hv = c.hv || null; X.S = build(c.doc, c.acct); } } catch { } }
 
   let rolled = 0;
-  return { ...haven, iam(id) { me = id; if (!tv) try { localStorage.setItem(ME, id); } catch { } }, linked: () => linked, pair: pairing, mode, tv, phone: !tv, boot, save, blank, acct, tvsPage, unlock, async setPhoto(who, data) { await api('photo', { who, data }); await sync(); }, addFrame: (data, thumb) => api('frame/add', { data, thumb }), delFrame: id => said(api('frame/remove', { ids: [id] }).then(sync)), refresh: () => sync(), google: () => said(api('google/start').then(r => { location.href = r.url; })), dream, setPin: pin => api('pin', { pin }), newDay() { if (linked && Date.now() - rolled > 3e5) { rolled = Date.now(); sync(); } } };
+  return { ...haven, watched: () => wt, loadWatch, tell, iam(id) { me = id; if (!tv) try { localStorage.setItem(ME, id); } catch { } }, linked: () => linked, pair: pairing, mode, tv, phone: !tv, boot, save, blank, acct, tvsPage, unlock, async setPhoto(who, data) { await api('photo', { who, data }); await sync(); }, addFrame: (data, thumb) => api('frame/add', { data, thumb }), delFrame: id => said(api('frame/remove', { ids: [id] }).then(sync)), refresh: () => sync(), google: () => said(api('google/start').then(r => { location.href = r.url; })), dream, setPin: pin => api('pin', { pin }), newDay() { if (linked && Date.now() - rolled > 3e5) { rolled = Date.now(); sync(); } } };
 })();

@@ -88,6 +88,19 @@ In Vela on a phone: Account > Haven, type the code, then say who each profile is
   counts twice, and a chore that is reopened takes its minutes back the same day.
 - To try both on one computer, start Haven locally and run Vela with `HAVEN_URL=http://localhost:3000`.
 
+## What children watch
+
+Parents get a **Watching** page: a history for each child, blocking, and tags and comments between parents.
+
+- **Where titles come from.** Apps tell Android what they are playing. `Titles.java` reads it, which needs Android's "notification access"
+  as well as app protection (`GuardService.java`). Vela is sent no notifications. An app that shares no title is listed by name and time only.
+- **Blocking** goes by title, channel or a word in the title (`ruling()` in `app/shared.js`, mirrored in `Policy.java`; keep them alike). The most
+  exact rule wins, so one good video can be allowed from a blocked channel. The TV knows the rules without internet, pauses the video and
+  returns to Vela. It cannot hide the video in the app's own menus.
+- **Privacy.** Only children's profiles are recorded, only parents can read it (`server/watch.js`), entries go after 30 days, and a parent can
+  turn it off or delete it.
+- Some TVs have no settings page for notification access. From a computer: `adb shell cmd notification allow_listener tv.vela.app/tv.vela.app.Titles`.
+
 ## How it works
 
 - `app/shared.js` holds the family record and every way it can change. The server and the interface both use it.

@@ -28,6 +28,12 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/guard" />
         </service>
+        <service android:name=".Titles" android:exported="true" android:label="@string/titles" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+            <!-- Only the titles of what is playing are wanted, so Android is asked to send no notifications at all. -->
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="" />
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations|alerting|ongoing|silent" />
+        </service>
         <service android:name=".FrameDream" android:exported="true" android:label="@string/frame" android:icon="@mipmap/icon" android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter><action android:name="android.service.dreams.DreamService" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
         </service>

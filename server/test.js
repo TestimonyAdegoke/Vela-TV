@@ -268,3 +268,41 @@ test('Haven: when it is away the last board stays, and a connection ended there 
   st.down = 0; note('refuse', null); await stale(); await a.mark(); const no = await a.post('haven/act', { do: 'claim', id: 'refuse', as: 'kid1', key: key() }); assert.deepEqual([no.status, no.error], [409, 'Someone else already has that one.']); st.tokens.clear(); await stale(); const was = await a.mark(); s = await a.state(); assert.equal(s.haven.lost, true); assert.equal(s.mark, was);
   assert.equal((await phone.post('haven/connect', { code: 'GOOD2345' })).status, 200); assert.equal((await a.state()).haven.lost, false); await phone.do(['kidadd', { ...KID, id: 'kid3' }]); assert.equal((await phone.state()).haven.board.todos.length, 2);
 }));
+
+/* ---------- What children watch ---------- */
+const YT = 'com.google.android.youtube.tv', rule = (x = {}) => ({ id: 'r' + rnd().slice(0, 8), act: 'block', by: 'title', v: 'Scary Clown 3', c: 'Fright TV', p: YT, who: '', from: 'adult', ...x });
+const seen1 = (x = {}) => ({ id: 'w-' + rnd(), kid: 'kid1', p: YT, t: 'Counting to ten', c: 'Number Friends', at: Date.now() - 6e5, s: 60, ...x });
+test('the most exact rule decides, and small differences in a title do not matter', () => {
+  const on = (rules, x) => V.ruling(rules, 'kid1', { t: '', c: '', p: YT, ...x })?.act, R = rule();
+  assert.equal(on([R], { t: 'SCARY  clown: 3!', c: 'fright tv' }), 'block'); assert.equal(on([R], { t: 'Scary Clown 3', c: 'Someone else' }), undefined); assert.equal(on([R], { t: 'Scary Clown 33', c: 'Fright TV' }), undefined);
+  const ch = rule({ by: 'channel', v: 'Fright TV' }), good = rule({ act: 'ok', v: 'Behind the scenes' }); assert.equal(on([ch], { t: 'Anything', c: 'Fright TV' }), 'block'); assert.equal(on([ch, good], { t: 'Behind the scenes', c: 'Fright TV' }), 'ok'); assert.equal(on([ch], { t: 'Fright TV' }), undefined);
+  const w = rule({ by: 'word', v: 'clown' }); assert.equal(on([w], { t: 'The Clown Show' }), 'block'); assert.equal(on([w], { t: 'Clownfish of the reef' }), undefined, 'only whole words'); assert.equal(on([w, rule({ act: 'ok', by: 'channel', v: 'Circus' })], { t: 'A clown', c: 'Circus' }), 'ok');
+  assert.equal(on([rule({ who: '' }), rule({ who: 'kid1', act: 'ok' })], { t: 'Scary Clown 3', c: 'Fright TV' }), 'ok', 'a rule for one child comes first'); assert.equal(on([rule({ who: 'kid2' })], { t: 'Scary Clown 3', c: 'Fright TV' }), undefined);
+  assert.equal(on([rule({ v: 'Episode 1', c: '', p: 'com.a.b' })], { t: 'Episode 1' }), undefined, 'with no channel, the app must match'); assert.equal(on([rule({ by: 'word', v: 'ọmọ' })], { t: 'Àwọn Ọmọ Wa' }), 'block');
+});
+test('a parent blocks a show; every TV hears it, and a child cannot undo it', async () => {
+  const { phone, a } = await home(), before = await a.mark(), R = rule(); assert.equal((await phone.do(['rule', R])).res.ok, true); assert.notEqual(await a.mark(), before); assert.deepEqual((await a.state()).doc.rules, [R]);
+  for (const op of [['ruledel', R.id], ['rule', rule({ act: 'ok' })], ['home', 'hist', 0]]) assert.equal((await a.do(op)).res.code, 'locked');
+  const flip = rule({ act: 'ok', v: 'scary clown 3' }); await phone.do(['rule', flip]); assert.deepEqual((await a.state()).doc.rules.map(r => r.id), [flip.id], 'a new choice for the same show replaces the old one');
+  for (const x of [{ by: 'all' }, { v: '' }, { v: 5 }, { v: 'x'.repeat(301) }, { who: 'nobody' }, { p: 'no' }, { from: '../x' }]) assert.equal((await phone.do(['rule', rule(x)])).res.ok, false);
+  await phone.do(['rule', rule({ who: 'kid1', v: 'Only Ada' })]); await phone.do(['kiddel', 'kid1']); assert.deepEqual((await phone.state()).doc.rules.map(r => r.id), [flip.id], 'rules for a child leave with the child');
+});
+test('rules survive being worked out as changes', () => { const a = V.newDoc('2026-01-01'), b = V.clone(a), R = rule(); b.rules = [R]; const c = V.apply(a, V.diff(a, b).main); assert.deepEqual(c.rules, [R]); assert.deepEqual(V.apply(c, V.diff(c, a).main).rules, []); });
+test('the history adds up once, stays in the family, and only parents can read it', async () => {
+  const { phone, a, b } = await home(), x = seen1(), list = async d => (await d.post('watch/list')); assert.equal((await a.post('watch/add', { items: [x] })).status, 200);
+  await a.post('watch/add', { items: [{ ...x, s: 90 }, x, { ...x, s: 45 }] }); await b.post('watch/add', { items: [seen1({ s: 30 }), seen1({ t: '', s: 300 }), seen1({ t: 'Scary', s: 2, held: true })] });
+  const r = await list(phone), one = r.shows.find(s => s.t === x.t); assert.equal(one.s, 120, 'two TVs add up, repeats do not'); assert.equal(one.c, 'Number Friends'); assert.equal(r.shows.find(s => s.t === 'Scary').held, true); assert.equal(r.shows.length, 3);
+  assert.equal((await list(a)).code, 'locked'); await a.post('unlock', { pin: PIN }); assert.equal((await list(a)).shows.length, 3); assert.equal((await list(new Device('phone'))).status, 401);
+  const other = await home(); assert.equal((await list(other.phone)).shows.length, 0); assert.equal((await phone.post('watch/add', { items: [x] })).status, 401, 'only a TV can add');
+  await a.post('watch/add', { items: [null, 5, { ...x, id: '!' }, seen1({ kid: 'nobody' }), seen1({ p: 'x y' }), seen1({ at: 5 }), seen1({ s: -4 }), seen1({ t: 'Good one' })] }); assert.equal((await list(phone)).shows.length, 4, 'odd items are left out and the rest are kept');
+  await phone.do(['home', 'hist', 0]); await a.post('watch/add', { items: [seen1({ t: 'After it was off' })] }); assert.equal((await list(phone)).shows.length, 4, 'nothing is kept once it is off');
+  await phone.post('watch/clear'); assert.equal((await list(phone)).shows.length, 0); await phone.do(['home', 'hist', 1]); await a.post('watch/add', { items: [x] }); await phone.do(['kiddel', 'kid1']); assert.equal((await list(phone)).shows.length, 0);
+});
+test('parents tag and comment under their own names, and the other one is told', async () => {
+  const { phone, a } = await home(); await phone.do(['padd', { id: 'dad', n: 'Chidi', a: 2, look: V.mkLook('clear') }]); const before = await phone.mark(), w = { t: 'Scary Clown 3', c: 'Fright TV', p: YT };
+  assert.equal((await phone.post('watch/say', { ...w, from: 'adult', tag: 'scary', text: 'He had bad dreams <b>after</b> this' })).status, 200); assert.notEqual(await phone.mark(), before);
+  let r = await phone.post('watch/list'); assert.equal(r.remarks[0].who, 'adult'); assert.equal(r.remarks[0].tag, 'scary'); assert.equal(r.remarks[0].t, w.t); await phone.post('watch/seen', { from: 'dad' }); r = await phone.post('watch/list'); assert.ok(r.seen.dad >= r.remarks[0].at); assert.equal(r.seen.adult, undefined);
+  for (const x of [{ from: 'dad' }, { from: 'dad', tag: 'nope' }, { from: 'kid1', text: 'hi' }, { from: 'dad', text: 'hi', t: '' }]) assert.ok((await phone.post('watch/say', { ...w, ...x })).status >= 400);
+  assert.equal((await a.post('watch/say', { ...w, from: 'dad', text: 'from a child' })).code, 'locked'); const id = r.remarks[0].id; assert.equal((await phone.post('watch/unsay', { id, from: 'dad' })).status, 404); const other = await home(); assert.equal((await other.phone.post('watch/unsay', { id, from: 'adult' })).status, 404);
+  assert.equal((await phone.post('watch/unsay', { id, from: 'adult' })).status, 200); assert.equal((await phone.post('watch/list')).remarks.length, 0);
+});

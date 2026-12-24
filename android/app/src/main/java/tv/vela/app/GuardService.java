@@ -50,13 +50,16 @@ public final class GuardService extends AccessibilityService {
 
     private void step() {
         long now = SystemClock.elapsedRealtime(), ms = last == 0 ? 0 : now - last; last = now;
-        if (now - sent > 15000 && store.unsent()) send(); // time used without internet goes out as soon as there is some, whatever is open
+        if (now - sent > 15000 && (store.unsent() || store.untold())) send(); // time used without internet goes out as soon as there is some, whatever is open
         if (dreaming || kind == Policy.Kind.OTHER || !store.active() || !getSystemService(PowerManager.class).isInteractive()) return;
         String who = store.profile(); if (who.equals("adult")) return;
-        Policy.Kid kid = store.kid(who); if (kid == null) { back("who"); return; }
+        Policy.Kid kid = store.kid(who); if (kid == null) { back("who", ""); return; }
         if (now - asked >= 4000 && !busy) { asked = now; busy = true; net.execute(() -> { if (store.news()) store.sync(); h.post(() -> busy = false); }); } // a pause or extra time from the phone. Asked here because Android slows a hidden page down
         String why = Policy.check(kid, front, kind, store.left(who, kid), Store.hour(), System.currentTimeMillis());
-        if (!why.isEmpty()) { back(why); return; }
+        if (!why.isEmpty()) { back(why, ""); return; }
+        Titles.Now on = Titles.now(this, front); String title = on == null ? "" : on.title();
+        if (!title.isEmpty() && on.playing() && store.blocked(who, front, title, on.by())) { on.player().getTransportControls().pause(); store.watched(who, front, title, on.by(), 0, true); back("show", title); return; }
+        if (title.isEmpty() || on.playing()) store.watched(who, front, title, title.isEmpty() ? "" : on.by(), ms, false); // paused on something does not count as watching it
         carry += ms; if (carry >= 1000) { store.add(who, carry / 1000); carry %= 1000; }
         long left = store.left(who, kid); if (!who.equals(warnedKid)) { warnedKid = who; warned = 99; } if (left > 330) warned = 99;
         for (long m : new long[] {1, 5}) if (left > 0 && left <= m * 60 && warned > m) { warned = m; say(m == 1 ? "1 minute left" : m + " minutes left"); break; }
@@ -66,9 +69,9 @@ public final class GuardService extends AccessibilityService {
         sent = SystemClock.elapsedRealtime(); if (busy || !store.active()) return; busy = true;
         net.execute(() -> { store.sync(); h.post(() -> busy = false); });
     }
-    private void back(String why) {
+    private void back(String why, String title) {
         long now = SystemClock.elapsedRealtime(); if (now - pushed < 1500) return; pushed = now; hide();
-        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("why", why).putExtra("app", front));
+        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("why", why).putExtra("app", front).putExtra("title", title));
     }
 
     private void hide() { if (pill != null) { getSystemService(WindowManager.class).removeView(pill); pill = null; } }

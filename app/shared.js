@@ -39,17 +39,26 @@
   const LISTS = ['off', 'blocked', 'ok', 'apps'];
   const listItem = (l, x) => l === 'off' ? text(x, 20) : l === 'apps' ? pkg(x) : id(x);
   // The family's name and how the photo frame behaves, the same on every TV. "frame" lists the photos; the pictures themselves are kept by the server.
-  const HOME = { fam: '', on: 1, after: 5, every: 20, style: 'Full', clock: 1, name: 1, hours: 4, show: 'Photos', art: 'light,land,sea,bloom', frame: 'Walnut', mat: 'Ivory', wall: 'Plaster', label: 1 }, FLAG = x => x ? 1 : 0;
+  const HOME = { fam: '', on: 1, after: 5, every: 20, style: 'Full', clock: 1, name: 1, hours: 4, show: 'Photos', art: 'light,land,sea,bloom', frame: 'Walnut', mat: 'Ivory', wall: 'Plaster', label: 1, hist: 1 }, FLAG = x => x ? 1 : 0;
   const HOMES = { fam: x => x === '' ? '' : text(x, 24), on: FLAG, clock: FLAG, name: FLAG, after: x => one(x, [1, 3, 5, 10, 15, 30]), every: x => one(x, [10, 20, 45, 120]), hours: x => one(x, [1, 2, 4, 8]), style: x => one(x, ['Full', 'Mat', 'Gallery', 'Collage']),
-    show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG,
+    show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG, hist: FLAG,
     frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
   const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
-  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.parents ??= []; for (const k of d.kids) k.apps ??= []; return d; }; // records made before real apps existed
+  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) k.apps ??= []; return d; }; // records made before real apps existed
+
+  /* What parents have blocked, or marked as always fine: one video or show, everything from one channel, or titles with a word in them. "who" is one
+     child, or '' for all. The most exact rule wins: a video before its channel, a channel before a word, one child's own before everybody's. So one good
+     video can be allowed from a blocked channel. Policy.java does the same on the TV; keep the two alike. */
+  const plain = x => { x = String(x ?? '').normalize('NFKC').toLowerCase(); return x.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim() || x.trim(); };
+  const suits = (r, x) => r.by === 'word' ? (' ' + plain(x.t) + ' ').includes(' ' + plain(r.v) + ' ') : r.by === 'channel' ? !!x.c && plain(x.c) === plain(r.v) : !!x.t && plain(x.t) === plain(r.v) && (r.c || x.c ? plain(x.c) === plain(r.c) : x.p === r.p);
+  const ruling = (rules, kid, x) => { for (const by of ['title', 'channel', 'word']) for (const who of [kid, '']) { const r = rules.find(r => r.by === by && r.who === who && suits(r, x)); if (r) return r; } };
+  const sameRule = (a, b) => a.by === b.by && a.who === b.who && plain(a.v) === plain(b.v) && (a.by !== 'title' || plain(a.c) === plain(b.c) && (!!a.c || a.p === b.p));
+  const words = (x, max) => typeof x === 'string' && x.length <= max && !/[\u0000-\u001f\u007f]/.test(x) ? x.trim() : bad();
 
   /* The first parent is "adult", and has been since before there could be more. Others are listed in "parents". All of them use the same PIN and sign-in;
      what each has of their own is a name, a picture, a look and their place in what they watch. */
   const PARENTS = 5, adults = d => [['adult', d.adult], ...(d.parents || []).map(p => [p.id, p])], adult = (d, i) => adults(d).find(x => x[0] === i)?.[1];
-  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, parents: [], kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [] });
+  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, parents: [], kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [], rules: [] });
 
   /* What changed between two copies. "main" must arrive promptly and in one piece; "meter" is the
      running count of minutes and playback positions, which can be collected and sent less often. */
@@ -86,6 +95,8 @@
     for (const f in HOME) if (a.home && b.home && a.home[f] !== b.home[f]) main.push(['home', f, b.home[f]]);
     for (const x of b.picks || []) if (!(a.picks || []).includes(x)) main.push(['pick', x, 1]);
     for (const x of a.picks || []) if (!(b.picks || []).includes(x)) main.push(['pick', x, 0]);
+    const ru = d => d.rules || []; for (const r of ru(a)) if (!ru(b).some(x => x.id === r.id)) main.push(['ruledel', r.id]);
+    for (const r of ru(b)) if (!ru(a).some(x => x.id === r.id)) main.push(['rule', r]);
     const sv = d => d.saved.map(s => ({ n: s.n, l: lookOf(s.l) }));
     if (!same(sv(a), sv(b))) main.push(['saved', sv(b)]);
     for (const r of a.req) if (!b.req.some(x => x.id === r.id) && get(b, r.k)) main.push(['reqdel', r.id]);
@@ -135,6 +146,12 @@
       else if (t === 'pick') { // a favourite artwork
         if (typeof a !== 'string' || !WORK.test(a)) bad(); const l = (d.picks || []).filter(x => x !== a); if (b) { if (l.length >= 300) no('limit', 'You can keep up to 300 favourites.'); l.push(a); } d.picks = l;
       }
+      else if (t === 'rule') {
+        const r = { id: id(a?.id), act: one(a.act, ['block', 'ok']), by: one(a.by, ['title', 'channel', 'word']), v: words(a.v, 300), c: '', p: '', who: a.who === '' ? '' : kid(a.who).id, from: id(a.from) };
+        if (!plain(r.v)) bad(); if (r.by === 'title') { r.c = words(a.c, 200); r.p = pkg(a.p); } d.rules = (d.rules || []).filter(x => x.id !== r.id && !sameRule(x, r));
+        if (d.rules.length >= 500) no('limit', 'You can keep up to 500 rules. Remove some first.'); d.rules.push(r);
+      }
+      else if (t === 'ruledel') { d.rules = (d.rules || []).filter(x => x.id !== a); }
       else if (t === 'saved') { if (!Array.isArray(a) || a.length > 30) no('limit', 'You can save up to 30 looks.'); d.saved = a.map(s => ({ n: text(s?.n, 40), l: checkLook(s.l) })); }
       else if (t === 'kidadd') {
         id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict();
@@ -149,7 +166,7 @@
       }
       else if (t === 'pset') { const p = adult(d, a) || no('conflict', 'That profile was removed on another device.'); if (b !== 'n' && b !== 'a') bad(); p[b] = FIELDS[b](c); }
       else if (t === 'pdel') { if (!d.parents?.some(p => p.id === a)) conflict(); d.parents = d.parents.filter(p => p.id !== a); delete d.prog[a]; }
-      else if (t === 'kiddel') { kid(a); d.kids = d.kids.filter(k => k.id !== a); d.req = d.req.filter(r => r.k !== a); delete d.prog[a]; }
+      else if (t === 'kiddel') { kid(a); d.kids = d.kids.filter(k => k.id !== a); d.req = d.req.filter(r => r.k !== a); d.rules = (d.rules || []).filter(r => r.who !== a); delete d.prog[a]; }
       else if (t === 'req') {
         kid(a?.k); const r = { id: id(a.id), k: a.k, t: one(a.t, ['title', 'time', 'app']), v: a.t === 'title' ? id(a.v) : a.t === 'app' ? pkg(a.v) : int(a.v, 5, 120) };
         if (!d.req.some(x => x.k === r.k && x.t === r.t && x.v === r.v)) { if (d.req.length >= 50) no('limit', 'There are too many requests waiting.'); d.req.push(r); }
@@ -157,7 +174,7 @@
       else if (t === 'reqdel') { if (!d.req.some(r => r.id === a)) conflict(); d.req = d.req.filter(r => r.id !== a); }
       else if (t === 'device') { // a TV lists its own apps and says whether its app guard is on
         if (!Array.isArray(a?.apps) || a.apps.length > 300) bad();
-        const list = a.apps.map(x => ({ p: pkg(x?.p), n: text(x.n, 60) })); if (ctx.device) d.tvapps[ctx.device] = { apps: list, guard: !!a.guard };
+        const list = a.apps.map(x => ({ p: pkg(x?.p), n: text(x.n, 60) })); if (ctx.device) d.tvapps[ctx.device] = { apps: list, guard: !!a.guard, ...(a.titles ? { titles: true } : {}) }; // left out when false: older TV apps compare what they sent
       }
       else if (t === 'prog') {
         if (!adult(d, a)) kid(a); id(b); num(c, 0, 1);
@@ -185,5 +202,5 @@
     }
     d.day = today; return d;
   }
-  return { fix, give, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+  return { fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
 });
