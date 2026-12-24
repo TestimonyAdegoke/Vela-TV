@@ -498,7 +498,7 @@ const young=r=>!!r&&r.split(',').every(x=>/[_/](Y7?|G|U|0|AL|ALL|TP|[3-7])$/.tes
 const KIDAPP=/kids|noggin|nickjr|cbeebies|babytv|hopster|toca/i;
 const fits=(k,s)=>{const p=window.VelaShared?.plain;if(!p)return KIDAPP.test(s.p)||young(s.r);const has=(t,x)=>(' '+p(t)+' ').includes(' '+p(x)+' '),hit=S.rules.filter(r=>(!r.who||r.who===k.id)&&(r.by==='title'?p(s.t)===p(r.v):has(r.by==='word'?s.t:[s.ch,s.e,s.d].filter(Boolean).join(' '),r.v)));
  for(const by of ['title','channel','word']){const l=hit.filter(r=>r.by===by);if(l.length)return !l.some(r=>r.act==='block')}return KIDAPP.test(s.p)||young(s.r)||!s.r&&!!k.sug};
-const offered=k=>shows.filter(s=>{const a=here.find(a=>a.p===s.p);return a&&!a.s&&k.apps.includes(a.p)});
+const offered=k=>shows.filter(s=>{const a=here.find(a=>a.p===s.p);return a&&!a.s&&k.apps.includes(a.p)&&k.apps.includes(s.to||a.p)});
 const myShows=()=>{const k=K();return k?offered(k).filter(s=>fits(k,s)):shows.filter(s=>{const a=here.find(a=>a.p===s.p);return a&&mayOpen(a)===1})};
 /* Every app is shown by its own logo, drawn as a solid object by the Android app (Logo.java), on a tile in the app's colour. */
 const LOOKSOF={},mark=p=>`<i class="mk" style="background-image:url(/native/mark/${p})"></i>`;

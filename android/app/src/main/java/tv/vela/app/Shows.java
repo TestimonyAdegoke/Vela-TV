@@ -35,7 +35,10 @@ import org.json.JSONObject;
 final class Shows {
     static final String PERMISSION = "android.permission.READ_TV_LISTINGS";
     private static final int PER_ROW = 12, MAX_ART = 6_000_000, KEEP_ART = 250;
-    private record Item(String pkg, String art, String intent) { }
+    /** YouTube Kids on TVs was retired: it still lists videos, but opens only a page saying it has moved. The same videos play in YouTube. */
+    private static final String KIDS = "com.google.android.youtube.tvkids", YOUTUBE = "com.google.android.youtube.tv"; private static final java.util.regex.Pattern VIDEO = java.util.regex.Pattern.compile("[\\w-]{11}");
+    /** to: the app that really plays it. video: set when that is not the app that listed it. */
+    private record Item(String pkg, String art, String intent, String to, String video) { }
     private static volatile Map<String, Item> items = Map.of(); private static volatile String json = "[]";
     private static final ExecutorService work = Executors.newSingleThreadExecutor();
 
@@ -53,12 +56,12 @@ final class Shows {
         try (Cursor q = r.query(TvContract.Channels.CONTENT_URI, new String[] {"_id", TvContract.Channels.COLUMN_DISPLAY_NAME, TvContract.Channels.COLUMN_TYPE, TvContract.Channels.COLUMN_BROWSABLE}, null, null, null)) {
             while (q != null && q.moveToNext()) if (TvContract.Channels.TYPE_PREVIEW.equals(q.getString(2)) && q.getInt(3) == 1) names.put(q.getLong(0), text(q.getString(1), 60));
         } catch (RuntimeException e) { /* carry on with the rest */ }
-        add(r, WatchNextPrograms.CONTENT_URI, true, names, found, out); add(r, PreviewPrograms.CONTENT_URI, false, names, found, out);
+        add(c, r, WatchNextPrograms.CONTENT_URI, true, names, found, out); add(c, r, PreviewPrograms.CONTENT_URI, false, names, found, out);
         items = found; json = out.toString();
     }
     private record Row(long order, String key, JSONObject o, Item item) { }
-    private static void add(ContentResolver r, Uri from, boolean next, Map<Long, String> names, Map<String, Item> found, JSONArray out) {
-        List<Row> rows = new ArrayList<>(); String[] cols = {"_id", "package_name", "title", "episode_title", "short_description", "poster_art_uri", "thumbnail_uri", "intent_uri", "content_rating", "duration_millis", "last_playback_position_millis", "poster_art_aspect_ratio", "browsable", "live",
+    private static void add(Context c, ContentResolver r, Uri from, boolean next, Map<Long, String> names, Map<String, Item> found, JSONArray out) {
+        List<Row> rows = new ArrayList<>(); boolean moved = installed(c, YOUTUBE); String[] cols = {"_id", "package_name", "title", "episode_title", "short_description", "poster_art_uri", "thumbnail_uri", "intent_uri", "content_rating", "duration_millis", "last_playback_position_millis", "poster_art_aspect_ratio", "browsable", "live",
             next ? WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE : PreviewPrograms.COLUMN_CHANNEL_ID, next ? WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS : PreviewPrograms.COLUMN_WEIGHT};
         try (Cursor q = r.query(from, cols, null, null, null)) {
             while (q != null && q.moveToNext()) {
@@ -67,7 +70,8 @@ final class Shows {
                 String key = (next ? "w" : "p") + q.getLong(0);
                 JSONObject o = new JSONObject().put("i", key).put("p", q.getString(1)).put("t", title).put("e", text(q.getString(3), 120)).put("d", text(q.getString(4), 260)).put("a", art != null).put("r", text(q.getString(8), 200)).put("len", q.getLong(9)).put("pos", q.getLong(10)).put("ar", q.getInt(11)).put("live", q.getInt(13) == 1);
                 if (next) o.put("y", q.getInt(14)); else o.put("c", q.getLong(14)).put("ch", ch);
-                rows.add(new Row(q.getLong(15), key, o, new Item(q.getString(1), art, intent)));
+                String video = moved && KIDS.equals(q.getString(1)) ? video(intent) : null; if (video != null) o.put("to", YOUTUBE);
+                rows.add(new Row(q.getLong(15), key, o, new Item(q.getString(1), art, intent, video != null ? YOUTUBE : q.getString(1), video)));
             }
         } catch (JSONException e) { throw new IllegalStateException(e); }
         rows.sort(Comparator.comparingLong(Row::order).reversed()); Map<String, Integer> n = new HashMap<>();
@@ -76,10 +80,16 @@ final class Shows {
     private static String first(String a, String b) { return a != null && !a.isEmpty() ? a : b != null && !b.isEmpty() ? b : null; }
     private static String text(String s, int max) { s = s == null ? "" : s.trim(); return s.length() > max ? s.substring(0, max) : s; }
 
-    static String owner(String key) { Item i = items.get(key); return i == null ? "" : i.pkg; }
-    /** Opens one item, but only inside the app that listed it. */
+    private static boolean installed(Context c, String p) { try { c.getPackageManager().getPackageInfo(p, 0); return true; } catch (PackageManager.NameNotFoundException e) { return false; } }
+    private static String video(String intent) {
+        try { Uri u = Intent.parseUri(intent, Intent.URI_INTENT_SCHEME).getData(); if (u == null || !u.isHierarchical()) return null; String v = u.getQueryParameter("v"); return v != null && VIDEO.matcher(v).matches() ? v : null; } catch (URISyntaxException | RuntimeException e) { return null; }
+    }
+    /** The app an item opens in, which is the one a child needs leave to use. */
+    static String target(String key) { Item i = items.get(key); return i == null ? "" : i.to; }
+    /** Opens one item, but only inside the app that listed it, or in YouTube for YouTube Kids. */
     static Intent open(String key) {
         Item i = items.get(key); if (i == null) return null;
+        if (i.video != null) return new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + i.video)).setPackage(i.to).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             Intent x = Intent.parseUri(i.intent, Intent.URI_INTENT_SCHEME); if (x.getComponent() != null && !x.getComponent().getPackageName().equals(i.pkg)) return null;
             x.setSelector(null); x.setPackage(i.pkg); x.setClipData(null); x.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK); return x;

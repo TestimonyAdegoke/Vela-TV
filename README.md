@@ -112,7 +112,7 @@ Parents choose for each child, under Play: whether games are allowed, whether le
 
 Pictures: `node studio/play.cjs <folder> [names]` draws them, `python studio/play.py <folder>` packs them into `img/`.
 
-**Shows on a child's home.** Most apps give no age rating. A child sees listings from children's apps, listings rated for young children, and ones a parent marked as fine. "Also show what has no age rating" (under What they watch, off at first) adds the rest from apps the child may open. Blocked shows, channels and words are never shown.
+**Shows on a child's home.** Most apps give no age rating. A child sees listings from children's apps, listings rated for young children, and ones a parent marked as fine. "Also show what has no age rating" (under What they watch, off at first) adds the rest from apps the child may open. Blocked shows, channels and words are never shown. YouTube Kids on TVs was retired: its picks open the same video in YouTube, and are shown only if the child may use YouTube.
 
 ## The phone app
 

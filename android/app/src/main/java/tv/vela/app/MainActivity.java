@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean showsAllowed() { return Shows.allowed(MainActivity.this); }
         @JavascriptInterface public void allowShows() { if (!store.active() || "adult".equals(store.profile())) runOnUiThread(() -> requestPermissions(new String[] {Shows.PERMISSION}, 1)); }
         @JavascriptInterface public boolean play(String key) {
-            if (store.active() && !"adult".equals(store.profile())) { Policy.Kid k = store.kid(store.profile()); if (k == null || !k.apps.contains(Shows.owner(key))) return false; }
+            if (store.active() && !"adult".equals(store.profile())) { Policy.Kid k = store.kid(store.profile()); if (k == null || !k.apps.contains(Shows.target(key))) return false; }
             Intent i = Shows.open(key); return i != null && start(i);
         }
         /** Reads a game's words aloud, for children who cannot read yet. The TV's own voice does it; not every TV has one. */
