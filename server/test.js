@@ -140,6 +140,28 @@ test('what a device works out as changed rebuilds the same record', () => {
   const d = V.diff(a, b); assert.deepEqual(V.apply(a, [...d.main, ...d.meter]), b);
 });
 
+test('learning earns its minutes once a day, even with no PIN, and a TV cannot give itself more', async () => { await fresh(); // this many TVs in one run would reach the pairing limit
+ 
+  const { phone, a, b } = await home(), day = (await a.state()).doc.day; assert.equal(kid(await a.state()).games, true); await phone.do(['set', 'kid1', 'earn', 10]); await a.post('lock');
+  const play = (tv, s = 3, on = day, g = 'count') => tv.do(['learn', 'kid1', g, 2, s, on]);
+  assert.ok((await play(a)).res.ok); await play(a, 0); await play(a, 3, '2020-01-01'); let k = kid(await a.state()); assert.deepEqual([k.rounds, k.bonus, k.learnt.count.n], [1, 0, 3], 'no stars, or another day, does not count towards today');
+  await play(b); await play(b, 1, day, 'clock'); k = kid(await a.state()); assert.deepEqual([k.rounds, k.bonus], [3, 10]); await Promise.all([play(a), play(b), play(a)]); k = kid(await b.state()); assert.deepEqual([k.rounds, k.bonus], [6, 10], 'once a day');
+  for (const op of [['set', 'kid1', 'earn', 20], ['set', 'kid1', 'free', true], ['set', 'kid1', 'games', false]]) assert.equal((await a.do(op)).res.ok, false);
+  for (const op of [['learn', 'kid1', 'quiz', 2, 3, day], ['learn', 'kid1', '__proto__', 2, 3, day], ['learn', 'kid1', 'count', 9, 3, day], ['learn', 'kid1', 'count', 2, 7, day], ['learn', 'nobody', 'count', 2, 3, day]]) assert.equal((await a.do(op)).res.ok, false, JSON.stringify(op));
+  const next = V.rollover(await a.state().then(s => s.doc), V.next(day)); assert.deepEqual([next.kids[0].rounds, next.kids[0].bonus, next.kids[0].learnt.count.n], [0, 0, 7]);
+});
+test('a finished round is worked out as one change, and older records get the new settings', () => {
+  const a = V.apply(V.newDoc('2026-01-01'), [['kidadd', KID], ['set', 'kid1', 'earn', 5]]), b = V.clone(a), k = b.kids[0]; k.learnt.spell = { l: 2, s: 3, n: 1, last: 3 }; k.rounds++; k.games = false;
+  const d = V.diff(a, b); assert.deepEqual(d.main.map(o => o[0]).sort(), ['learn', 'set']); assert.deepEqual(V.apply(a, d.main), b);
+  const old = V.clone(a); for (const f of ['games', 'free', 'ffree', 'sug', 'earn', 'rounds', 'learnt']) delete old.kids[0][f]; assert.equal(V.fix(old).kids[0].games, true); assert.equal(old.kids[0].earn, 0); assert.deepEqual(V.diff(V.fix(V.clone(old)), old).main, []);
+});
+
+test('every game has its cover, and the server hands out all the files Play needs', async () => {
+  const w = {}; new Function('window', fs.readFileSync(path.join(__dirname, '../app/games.js'), 'utf8'))(w); const L = w.VelaGames.LIST; assert.equal(new Set(L.map(g => g.id)).size, 21);
+  assert.deepEqual(L.filter(g => g.g === 'learn' && g.id !== 'paint').map(g => g.id).sort(), [...V.LEARN].sort(), 'each learning game can be recorded');
+  for (const [p, t] of [['/app/games.js', 'javascript'], ['/app/words.js', 'javascript'], ['/img/toys.webp', 'image/webp'], ...L.flatMap(g => [[`/img/play-${g.id}.jpg`, 'image/jpeg'], [`/img/play-${g.id}-s.jpg`, 'image/jpeg']])]) { const r = await fetch(URL_ + p); assert.equal(r.status, 200, p); assert.ok(r.headers.get('content-type').includes(t), p); await r.arrayBuffer(); }
+});
+
 /* ---------- As Vercel runs it: https, visitor addresses from its network, invitations ---------- */
 const hosted = async (env, f) => {
   const h = await launch({ VERCEL: '1', VELA_INVITE: 'maple-river', ...env }), site = 'https://127.0.0.1:' + h.port;

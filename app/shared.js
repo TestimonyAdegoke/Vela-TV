@@ -32,8 +32,12 @@
 
   const FIELDS = {
     n: x => text(x, 20), a: x => int(x, 0, 5), max: x => one(x, [0, 7, 12, 16]), wk: x => int(x, 0, 480), we: x => int(x, 0, 480),
-    bed: x => num(x, 17, 23.75), ext: x => num(x, 0, Date.now() + 864e5), paused: Boolean, show: Boolean, cast: Boolean, canLook: Boolean
+    bed: x => num(x, 17, 23.75), ext: x => num(x, 0, Date.now() + 864e5), paused: Boolean, show: Boolean, cast: Boolean, canLook: Boolean,
+    // Play: whether it is allowed, whether learning and family games leave screen time alone, and the minutes three rounds of learning earn each day. sug: suggestions from apps that have no age rating
+    games: Boolean, free: Boolean, ffree: Boolean, sug: Boolean, earn: x => one(x, [0, 5, 10, 15, 20])
   };
+  const FLAGS = ['paused', 'show', 'cast', 'canLook', 'games', 'free', 'ffree', 'sug'], NEWKID = () => ({ games: true, free: false, ffree: false, sug: false, earn: 0, rounds: 0, learnt: {} });
+  const LEARN = ['count', 'spell', 'pairs', 'next', 'clock', 'robot', 'world', 'odd', 'echo', 'shop'], ROUNDS = 3; // the learning games in app/games.js
   const PKG = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,12}$/, pkg = x => typeof x === 'string' && x.length <= 120 && PKG.test(x) ? x : bad();
   // off, blocked and ok belong to the sample catalogue; apps holds the real Android apps this child may open.
   const LISTS = ['off', 'blocked', 'ok', 'apps'];
@@ -44,7 +48,7 @@
     show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG, hist: FLAG,
     frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
   const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
-  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) k.apps ??= []; return d; }; // records made before real apps existed
+  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) { k.apps ??= []; for (const [f, x] of Object.entries(NEWKID())) k[f] ??= x; } return d; }; // records made before real apps existed
 
   /* What parents have blocked, or marked as always fine: one video or show, everything from one channel, or titles with a word in them. "who" is one
      child, or '' for all. The most exact rule wins: a video before its channel, a channel before a word, one child's own before everybody's. So one good
@@ -69,11 +73,13 @@
       let o = get(a, k.id);
       if (!o) {
         main.push(['kidadd', { id: k.id, n: k.n, a: k.a, max: k.max, wk: k.wk, we: k.we, bed: k.bed, look: lookOf(k.look) }]);
-        o = Object.assign(clone(k), { off: [], blocked: [], ok: [], apps: [], tasks: [], used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true });
+        o = Object.assign(clone(k), { off: [], blocked: [], ok: [], apps: [], tasks: [], used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, ...NEWKID() });
       }
-      for (const f in FIELDS) { const [x, y] = ['paused', 'show', 'cast', 'canLook'].includes(f) ? [!!o[f], !!k[f]] : [o[f], k[f]]; if (x !== y) main.push(['set', k.id, f, y]); }
+      for (const f in FIELDS) { const [x, y] = FLAGS.includes(f) ? [!!o[f], !!k[f]] : [o[f], k[f]]; if (x !== y) main.push(['set', k.id, f, y]); }
       if (k.bonus !== o.bonus) main.push(['bonus', k.id, k.bonus - o.bonus]);
       if (k.used > o.used) meter.push(['used', k.id, k.used - o.used, b.day]);
+      // A finished round of a learning game. The record that counts works out the reward, so a TV cannot give itself time.
+      for (const g in k.learnt || {}) { const n = k.learnt[g], w = o.learnt?.[g]; for (let i = w?.n || 0; i < n.n; i++) main.push(['learn', k.id, g, n.l, n.last || 0, b.day]); }
       for (const l of LISTS) {
         for (const x of k[l]) if (!o[l].includes(x)) main.push(['add', k.id, l, x]);
         for (const x of o[l]) if (!k[l].includes(x)) main.push(['del', k.id, l, x]);
@@ -111,7 +117,7 @@
   /* Without the parent PIN a TV may only count time, keep its place, ask, report a finished task and change looks. */
   function allowed(op, doc) {
     const [t, k, x, y, z] = op, child = doc.kids.find(c => c.id === k);
-    if (t === 'used' || t === 'prog' || t === 'saved' || t === 'device') return true;
+    if (t === 'used' || t === 'prog' || t === 'saved' || t === 'device' || t === 'learn') return true;
     if (t === 'req') return k?.t === 'title' || k?.t === 'app' || k?.v === 15;
     if (t === 'state') return y === 'todo' && z === 'wait';
     if (t === 'look') return !!adult(doc, k) || !!child?.canLook;
@@ -132,6 +138,10 @@
         const k = kid(a); num(b, 0, 86400);
         if (c === d.day) k.used = Math.min(86400, k.used + b);
         else if (c === ctx.yesterday) k.hist[5] = Math.min(1440, k.hist[5] + Math.round(b / 60)); // counted offline before midnight
+      }
+      else if (t === 'learn') { // kid, game, level reached, stars, day
+        const k = kid(a), was = (k.learnt ??= {})[one(b, LEARN)], [, , , , , on] = op; int(c, 1, 5); int(e, 0, 3); k.learnt[b] = { l: c, s: Math.max(was?.s || 0, e), n: Math.min(1e6, (was?.n || 0) + 1), last: e };
+        if (on === d.day && e > 0) { k.rounds = Math.min(500, (k.rounds || 0) + 1); if (k.rounds === ROUNDS && k.earn) give(k, k.earn, d.day); }
       }
       else if (t === 'add') { one(b, LISTS); const l = kid(a)[b], v = listItem(b, c); if (!l.includes(v)) { if (l.length >= 500) bad(); l.push(v); } }
       else if (t === 'del') { one(b, LISTS); const k = kid(a); k[b] = k[b].filter(x => x !== c); }
@@ -157,7 +167,7 @@
         id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict();
         if (d.kids.length >= (ctx.maxKids ?? 1e3)) no('limit', `Your plan covers ${ctx.maxKids} children.`);
         const k = { id: a.id }; for (const f of ['n', 'a', 'max', 'wk', 'we', 'bed']) k[f] = FIELDS[f](a[f]);
-        d.kids.push(Object.assign(k, { used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, off: [], blocked: [], ok: [], apps: [], tasks: [], hist: [0, 0, 0, 0, 0, 0], look: checkLook(a.look) }));
+        d.kids.push(Object.assign(k, { used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, ...NEWKID(), off: [], blocked: [], ok: [], apps: [], tasks: [], hist: [0, 0, 0, 0, 0, 0], look: checkLook(a.look) }));
       }
       else if (t === 'padd') {
         id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict(); d.parents ??= [];
@@ -197,10 +207,10 @@
     if (doc.day >= today) return doc;
     const d = clone(doc); let n = 0;
     while (d.day < today && n++ < 7) {
-      for (const k of d.kids) { k.hist = [...k.hist.slice(1), Math.round(k.used / 60)]; k.used = 0; k.bonus = 0; for (const t of k.tasks) if (t.s === 'done') t.s = 'todo'; }
+      for (const k of d.kids) { k.hist = [...k.hist.slice(1), Math.round(k.used / 60)]; k.used = 0; k.bonus = 0; k.rounds = 0; for (const t of k.tasks) if (t.s === 'done') t.s = 'todo'; }
       d.day = next(d.day);
     }
     d.day = today; return d;
   }
-  return { fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+  return { LEARN, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
 });

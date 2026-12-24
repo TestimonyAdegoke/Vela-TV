@@ -101,6 +101,19 @@ Parents get a **Watching** page: a history for each child, blocking, and tags an
   turn it off or delete it.
 - Some TVs have no settings page for notification access. From a computer: `adb shell cmd notification allow_listener tv.vela.app/tv.vela.app.Titles`.
 
+## Play: learning and family games
+
+21 games made for a remote control, in `app/games.js`, with their words in `app/words.js`. They run on the TV and need no internet, except Close Up, which shows paintings from the frame's collection.
+
+- **Learn:** Count On, Spell It, Perfect Pairs, What Comes Next, Tell the Time, Robot Path, Big World, Odd One Out, Play It Back, Corner Shop, Paint Box. Five levels each (Paint Box has none), which go up after three stars and down after none.
+- **Play together:** Slides and Ladders, Freeze Dance, Know Me Best, Name Five, Story Time, Quiz Night, Act It Out, Four in a Row, Close Up, Table Talk.
+
+Parents choose for each child, under Play: whether games are allowed, whether learning or family games leave screen time alone (both use it at first), and the minutes three finished learning rounds earn, once a day. The server counts the rounds and gives the minutes; a TV only reports a finished round.
+
+Pictures: `node studio/play.cjs <folder> [names]` draws them, `python studio/play.py <folder>` packs them into `img/`.
+
+**Shows on a child's home.** Most apps give no age rating. A child sees listings from children's apps, listings rated for young children, and ones a parent marked as fine. "Also show what has no age rating" (under What they watch, off at first) adds the rest from apps the child may open. Blocked shows, channels and words are never shown.
+
 ## The phone app
 
 The website installs as an app: on Android, **Install** under Account; on iPhone, Safari's Share > Add to Home Screen, which iPhones

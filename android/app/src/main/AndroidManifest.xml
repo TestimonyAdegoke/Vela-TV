@@ -9,6 +9,7 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
         <intent><action android:name="android.settings.SETTINGS" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <provider android:authorities="android.media.tv" />
     </queries>
     <application android:label="Vela" android:icon="@mipmap/icon" android:banner="@drawable/banner" android:allowBackup="false"

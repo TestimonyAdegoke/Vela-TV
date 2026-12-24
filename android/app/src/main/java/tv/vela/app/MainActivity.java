@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -25,7 +26,7 @@ import org.json.JSONObject;
 /** Shows the Vela interface. The page and pictures come from inside the app; only /api calls go to the server. */
 public final class MainActivity extends Activity {
     private static WeakReference<MainActivity> live = new WeakReference<>(null);
-    private WebView web; private Store store;
+    private WebView web; private Store store; private TextToSpeech voice; private volatile boolean speaks;
 
     /** Calls one of the functions in window.VelaTV (app/live.js), if the screen exists. */
     static void js(String call) { MainActivity a = live.get(); if (a != null && a.web != null) a.runOnUiThread(() -> { if (a.web != null) a.web.evaluateJavascript("window.VelaTV&&VelaTV." + call, null); }); }
@@ -43,8 +44,8 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); js("resume()"); shows(); }
     private void shows() { Shows.refresh(this, () -> js("shows()")); }
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) { super.onRequestPermissionsResult(code, names, results); shows(); js("resume()"); }
-    @Override protected void onStop() { super.onStop(); CookieManager.getInstance().flush(); }
-    @Override protected void onDestroy() { if (live.get() == this) live.clear(); web.destroy(); web = null; super.onDestroy(); }
+    @Override protected void onStop() { super.onStop(); if (voice != null) voice.stop(); CookieManager.getInstance().flush(); }
+    @Override protected void onDestroy() { if (live.get() == this) live.clear(); if (voice != null) { voice.shutdown(); voice = null; speaks = false; } web.destroy(); web = null; super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean f) {
         super.onWindowFocusChanged(f); if (!f) return;
         if (android.os.Build.VERSION.SDK_INT >= 30) { WindowInsetsController c = getWindow().getInsetsController(); if (c != null) { c.hide(WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); } }
@@ -74,6 +75,10 @@ public final class MainActivity extends Activity {
             if (store.active() && !"adult".equals(store.profile())) { Policy.Kid k = store.kid(store.profile()); if (k == null || !k.apps.contains(Shows.owner(key))) return false; }
             Intent i = Shows.open(key); return i != null && start(i);
         }
+        /** Reads a game's words aloud, for children who cannot read yet. The TV's own voice does it; not every TV has one. */
+        @JavascriptInterface public boolean canSay() { runOnUiThread(() -> { if (voice == null && web != null) voice = new TextToSpeech(getApplicationContext(), s -> speaks = s == TextToSpeech.SUCCESS); }); return speaks; }
+        @JavascriptInterface public void say(String text) { runOnUiThread(() -> { if (voice != null && speaks) { voice.setSpeechRate(.92f); voice.speak(text.substring(0, Math.min(400, text.length())), TextToSpeech.QUEUE_FLUSH, null, "vela"); } }); }
+        @JavascriptInterface public void hush() { runOnUiThread(() -> { if (voice != null) voice.stop(); }); }
         /** Keeps the screen on while Vela waits to show the photo frame, and while it shows it. */
         @JavascriptInterface public void awake(boolean on) { runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); FrameDream.rested = SystemClock.elapsedRealtime(); } }); }
         /** Whether Vela is the TV's own screen saver, so the frame also appears after other apps. */

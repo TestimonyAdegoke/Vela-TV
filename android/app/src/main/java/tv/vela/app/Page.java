@@ -28,6 +28,7 @@ class Page extends WebViewClient {
         try {
             if (p.equals("/tv")) return page();
             if (p.matches("/app/[a-z]+\\.js")) return ok("text/javascript", ctx.getAssets().open("web" + p), "no-cache");
+            if (p.matches("/img/[a-z]+\\.webp")) return ok("image/webp", ctx.getAssets().open("web" + p), "max-age=86400");
             if (p.matches("/img/[a-z-]+\\.jpg")) return ok("image/jpeg", ctx.getAssets().open("web" + p), "max-age=86400");
             if (p.matches("/native/(icon|mark)/[\\w.]+")) { String a = p.substring(13); byte[] b = p.startsWith("/native/icon") ? Apps.banner(ctx.getPackageManager(), a) : Apps.icon(ctx.getPackageManager(), a); if (b != null) return ok("image/png", new ByteArrayInputStream(b), "max-age=86400"); }
             if (p.matches("/native/(logo|tone)/[\\w.]+")) { boolean tone = p.startsWith("/native/tone"); byte[] b = Apps.logo(ctx, p.substring(13), tone); if (b != null) return ok(tone ? "application/json" : "image/png", new ByteArrayInputStream(b), "max-age=3600"); }
