@@ -63,6 +63,8 @@ Settings in the Vercel project:
 
 - `DATABASE_URL`: Neon's **pooled** connection address. Added for you when Neon is connected from Vercel's Storage page.
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (optional): turn on the Google Photos button. In Google Cloud: enable **Google Photos Picker API**, set up the consent screen with the scope `photospicker.mediaitems.readonly`, create an OAuth client of type **Web application**, and add the site's address with a final `/` as its redirect URI. Google must review the app before the public can use it; until then only the test users you list can.
+- `HAVEN_URL` (optional): the address of Haven, such as `https://haven.example`. Turns on the family board and earned TV time. Haven must have its Screens feature first.
+- `VELA_KEY` (optional, with Haven): a long random secret that keeps each family's Haven connection unreadable in the database. Without it, one is made from `DATABASE_URL`, and changing that address means families connect again.
 - `VELA_INVITE`: the code people need to create an account. Without it nobody can join. `VELA_SIGNUP=open` lets anyone.
 
 To release a change, run `vercel deploy --prod` from the main folder. `server/build.js` creates missing tables on each release.
@@ -71,6 +73,20 @@ To release a change, run `vercel deploy --prod` from the main folder. `server/bu
 - Screens ask for news every 4 seconds while a child is using the TV or a parent is using their phone, less often
   otherwise, and not at all while hidden or asleep. That is what uses up plan allowances.
 - Vercel's free plan is for personal projects. A paid service needs Pro.
+
+## Haven: the family board and earned time
+
+Haven is where a family runs its home. Connected, the TV gets a **Family** page (sticky notes, calendar, shopping, rewards), a row on
+the home screen, chores and treats under **My time**, and approvals for parents. In Haven: Settings > Screens > Make a code.
+In Vela on a phone: Account > Haven, type the code, then say who each profile is.
+
+- Only the server talks to Haven, and only to `HAVEN_URL`. `server/haven.js` fetches the board about once a minute, every 15 seconds
+  while someone looks at it, and at once after anything done here. The last board stays on screen if Haven is away.
+- Haven decides what each person may do. Without the PIN, a TV acts only on a person's own notes, notes for anyone, the shopping
+  list, and a child asking for a treat.
+- Haven lists how many minutes each decision gives in all. Vela remembers what it gave and adds only the difference, so nothing
+  counts twice, and a chore that is reopened takes its minutes back the same day.
+- To try both on one computer, start Haven locally and run Vela with `HAVEN_URL=http://localhost:3000`.
 
 ## How it works
 

@@ -2,7 +2,7 @@
    /     the parent's phone or computer     /tv   the television
    Runs on Vercel (api/index.js hands every request to "handle") or on its own: node server/local.js
    Settings (environment): DATABASE_URL, VELA_INVITE (code needed to create an account), VELA_SIGNUP ("open" lets anyone
-   join), PORT, HOST. Copies of this server can run side by side: everything they share is in the database. */
+   join), HAVEN_URL and VELA_KEY (see haven.js), PORT, HOST. Copies of this server can run side by side: everything they share is in the database. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { promisify } = require('node:util'), { db, tx, setup, close } = require('./db.js');
 const V = require('../app/shared.js'), ART = new Set(require('../app/art.js').flatMap(c => c[2].map(w => w[0])));
@@ -51,7 +51,7 @@ const setCookie = (res, kind, t) => res.appendHeader('Set-Cookie', `${COOKIE[kin
 const newSession = async (t, res, account, kind, name) => { const k = token(), now = Date.now(); await t.run('INSERT INTO sessions(id,hash,account,kind,name,created,seen,expires) VALUES($1,$2,$3,$4,$5,$6,$6,$7)', uid(), sha(k), account, kind, name, now, now + LIFE[kind]); return () => setCookie(res, kind, k); };
 const session = async (req, kind) => {
   const m = (req.headers.cookie || '').match(new RegExp('(?:^|; )' + COOKIE[kind] + '=([\\w-]{20,})')); if (!m) return null;
-  const now = Date.now(), s = await db.one('SELECT s.*, a.rev FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.hash=$1 AND s.kind=$2 AND s.expires>$3', sha(m[1]), kind, now);
+  const now = Date.now(), s = await db.one('SELECT s.*, a.rev, h.v AS hv, h.checked AS hc FROM sessions s JOIN accounts a ON a.id=s.account LEFT JOIN havens h ON h.account=s.account WHERE s.hash=$1 AND s.kind=$2 AND s.expires>$3', sha(m[1]), kind, now);
   if (s && now - s.seen > 15e3) await db.run('UPDATE sessions SET seen=$1 WHERE id=$2', now, s.id);
   return s || null;
 };
@@ -60,12 +60,13 @@ const isOpen = s => s.kind === 'phone' || s.unlocked > Date.now();
 /* ---------- The family record ---------- */
 // Screens ask "anything new?" every few seconds. The mark changes when the record does, or when a TV comes, goes or is added.
 const tvs = (t, id) => t.all("SELECT id,name,seen>$2 AS on FROM sessions WHERE account=$1 AND kind='tv' AND expires>$3 ORDER BY created", id, Date.now() - 45e3, Date.now());
-const mark = (rev, list) => rev + '.' + list.map(x => x.id.slice(0, 8) + (x.on ? 1 : 0)).join('.');
+const mark = (rev, list, hv) => rev + '.' + list.map(x => x.id.slice(0, 8) + (x.on ? 1 : 0)).join('.') + (hv ? '.h' + hv : '');
+const news = async (t, id) => { const [a, h, list] = [await t.one('SELECT rev FROM accounts WHERE id=$1', id), await t.one('SELECT v FROM havens WHERE account=$1', id), await tvs(t, id)]; return mark(a?.rev, list, h?.v); };
 // "hold" makes other changes to the same family wait their turn until this one is saved.
 const load = async (t, id, hold) => { const a = await t.one('SELECT * FROM accounts WHERE id=$1' + (hold ? ' FOR UPDATE' : ''), id); if (!a) throw new Fail(401, 'Sign in again.', 'auth'); a.doc = V.fix(a.doc); return a; };
 const store = async (t, a, doc) => { a.doc = doc; a.rev++; await t.run('UPDATE accounts SET doc=$1, rev=$2 WHERE id=$3', JSON.stringify(doc), a.rev, a.id); };
-const view = (a, s, list) => ({
-  rev: a.rev, mark: mark(a.rev, list), doc: a.doc, open: isOpen(s),
+const view = (a, s, list, hv, haven) => ({
+  rev: a.rev, mark: mark(a.rev, list, hv), haven, doc: a.doc, open: isOpen(s),
   acct: { plan: a.plan, tvs: list.map(t => ({ id: t.id, n: t.name, here: t.id === s.id, on: t.on })), ...(s.kind === 'phone' ? { email: a.email } : {}) }
 });
 
@@ -78,7 +79,7 @@ async function addFrame(account, id, data, thumb) {
 
 async function sync(s, body) {
   const groups = Array.isArray(body.groups) ? body.groups.slice(0, 100) : [];
-  if (!groups.length) { const [a, list] = await Promise.all([load(db, s.account), tvs(db, s.account)]); if (a.doc.day === today(a.tz)) return { ...view(a, s, list), results: [] }; }
+  if (!groups.length) { const [a, list, h] = await Promise.all([load(db, s.account), tvs(db, s.account), Haven.view(db, s.account)]); if (a.doc.day === today(a.tz)) return { ...view(a, s, list, s.hv, h), results: [] }; }
   return tx(async t => {
     const a = await load(t, s.account, true), results = [], done = [], open = isOpen(s), d = V.rollover(a.doc, today(a.tz));
     const ctx = { locked: !open, device: s.kind === 'tv' ? s.id : '', maxKids: PLANS[a.plan].kids, yesterday: new Date(Date.parse(d.day + 'T12:00:00Z') - DAY).toISOString().slice(0, 10) };
@@ -92,10 +93,11 @@ async function sync(s, body) {
       catch (e) { if (!(e instanceof V.Refused)) throw e; results.push({ id: gid, ok: false, code: e.code, error: e.message }); }
     }
     if (done.length) await t.run('INSERT INTO applied(session,gid,at) SELECT $1, g, $3 FROM unnest($2::text[]) g', s.id, done, Date.now());
-    if (doc.kids.length < a.doc.kids.length || a.doc.kids.some(k => !doc.kids.some(x => x.id === k.id))) await t.run("DELETE FROM photos WHERE account=$1 AND who<>'adult' AND NOT who=ANY($2)", a.id, doc.kids.map(k => k.id));
+    const ids = d => [...V.adults(d).map(x => x[0]), ...d.kids.map(k => k.id)], who = ids(doc);
+    if (ids(a.doc).some(i => !who.includes(i))) await t.run('DELETE FROM photos WHERE account=$1 AND NOT who=ANY($2)', a.id, who);
     if (doc !== a.doc) await store(t, a, doc);
     if (s.kind === 'tv' && open && done.length) await t.run('UPDATE sessions SET unlocked=$1 WHERE id=$2 AND unlocked>0', Date.now() + 15 * MIN, s.id);
-    return { ...view(a, s, await tvs(t, a.id)), results };
+    return { ...view(a, s, await tvs(t, a.id), s.hv, await Haven.view(t, a.id)), results };
   });
 }
 
@@ -104,7 +106,10 @@ const CODE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const need = (s, kind) => { if (!s || (kind && s.kind !== kind)) throw new Fail(401, 'Sign in again.', 'auth'); return s; };
 const parent = s => { need(s); if (!isOpen(s)) throw new Fail(403, 'Enter the parent PIN again.', 'locked'); return s; };
 
+const Haven = require('./haven.js')({ need, parent, limit, load, store, db, tx, Fail, str, today, isOpen, V, MIN });
+
 const API = {
+  ...Haven.api,
   async signup({ body, res, ip }) {
     await limit('signup:' + ip, 20, 60 * MIN);
     if (SIGNUP === 'closed') throw new Fail(403, 'New accounts are not open yet.', 'invite');
@@ -150,7 +155,7 @@ const API = {
     parent(s); await limit('photo:' + s.account, 40, 60 * MIN); const who = str(body.who, 24), data = str(body.data, 280e3), b = jpeg(data, 2e5);
     if (body.data !== '' && !b) throw new Fail(400, 'That photo could not be used. Try another one.', 'photo');
     return tx(async t => {
-      const a = await load(t, s.account, true), p = who === 'adult' ? a.doc.adult : a.doc.kids.find(k => k.id === who); if (!p) throw new Fail(404, 'That profile was removed on another device.', 'conflict');
+      const a = await load(t, s.account, true), p = V.adult(a.doc, who) || a.doc.kids.find(k => k.id === who); if (!p) throw new Fail(404, 'That profile was removed on another device.', 'conflict');
       if (b) { p.pic = uid(); await t.run('INSERT INTO photos(account,who,id,data) VALUES($1,$2,$3,$4) ON CONFLICT(account,who) DO UPDATE SET id=$3, data=$4', a.id, who, p.pic, b); } else { delete p.pic; await t.run('DELETE FROM photos WHERE account=$1 AND who=$2', a.id, who); }
       await store(t, a, a.doc); return { ok: true };
     });
@@ -201,7 +206,7 @@ const FILES = new Map([['/app/shared.js', 'app/shared.js'], ['/app/live.js', 'ap
 function page(res, mode) {
   const nonce = crypto.randomBytes(16).toString('base64');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/<script>/g, () => `<script nonce="${nonce}">`)
-    .replace(/<script nonce/, () => `<script nonce="${nonce}">window.VELA=${JSON.stringify({ mode, invite: SIGNUP === 'invite', google: !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET })}</script><script src="/app/shared.js"></script><script src="/app/live.js"></script>\n<script nonce`);
+    .replace(/<script nonce/, () => `<script nonce="${nonce}">window.VELA=${JSON.stringify({ mode, invite: SIGNUP === 'invite', google: !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET, haven: Haven.on })}</script><script src="/app/shared.js"></script><script src="/app/live.js"></script>\n<script nonce`);
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
     'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
@@ -217,7 +222,7 @@ async function handle(req, res) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (p === '/') return page(res, 'phone');
       if (p === '/tv') return page(res, 'tv');
-      if (p === '/api/changes') { const s = need(await session(req, url.searchParams.get('as') === 'tv' ? 'tv' : 'phone')); return json({ mark: mark(s.rev, await tvs(db, s.account)) }); }
+      if (p === '/api/changes') { const s = need(await session(req, url.searchParams.get('as') === 'tv' ? 'tv' : 'phone')); if (await Haven.refresh(s, url.searchParams.has('b'))) return json({ mark: await news(db, s.account) }); return json({ mark: mark(s.rev, await tvs(db, s.account), s.hv) }); }
       if (p === '/api/photo') { // only for this family's own devices
         const s = need(await session(req, url.searchParams.get('as') === 'tv' ? 'tv' : 'phone')), id = str(url.searchParams.get('id'), 40), x = await db.one(`SELECT data FROM photos WHERE account=$1 AND id=$2 UNION ALL SELECT ${url.searchParams.has('s') ? 'thumb' : 'data'} FROM frames WHERE account=$1 AND id=$2`, s.account, id); if (!x) throw new Fail(404, 'Not found.');
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Security-Policy': "default-src 'none'", 'Cache-Control': 'private, max-age=31536000, immutable' }); return res.end(x.data);

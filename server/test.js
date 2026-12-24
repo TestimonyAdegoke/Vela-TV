@@ -178,6 +178,20 @@ test('a parent names the family and a TV, and the TV hears about it', async () =
   for (const op of [['home', 'after', 7], ['home', 'fam', 'x'.repeat(25)], ['home', '__proto__', 1], ['home', 'style', 'Odd']]) assert.equal((await phone.do(op)).res?.ok ?? false, false);
   await b.post('lock'); assert.equal((await b.do(['home', 'fam', 'Kids rule'])).res.code, 'locked'); assert.equal((await b.post('tv/rename', { id, name: 'Kids' })).status, 403);
 });
+test('each parent has a profile of their own, and a child cannot touch it', async () => {
+  const { phone, a } = await home(), MUM = { id: 'p1', n: 'Amina', a: 2, look: V.mkLook('ink') };
+  for (const op of [['padd', MUM], ['pset', 'adult', 'n', 'Kid'], ['pdel', 'p1']]) assert.equal((await a.do(op)).res.ok, false, 'a locked TV cannot');
+  assert.ok((await phone.do(['padd', MUM], ['pset', 'adult', 'n', 'Tunde'], ['pset', 'adult', 'a', 4])).res.ok);
+  let d = (await a.state()).doc; assert.deepEqual([d.adult.n, d.adult.a, d.parents[0].n, d.parents[0].look.k], ['Tunde', 4, 'Amina', 'ink']);
+  assert.ok((await a.do(['look', 'p1', V.mkLook('frost')], ['prog', 'p1', 'noon', .5])).res.ok); d = (await phone.state()).doc; assert.deepEqual([d.adult.look.k, d.parents[0].look.k, d.prog.p1.noon, d.prog.adult.noon], ['clear', 'frost', .5, undefined]);
+  const jpg = as64(JPG(600)); assert.equal((await phone.post('photo', { who: 'p1', data: jpg })).status, 200); assert.equal((await phone.post('photo', { who: 'adult', data: jpg })).status, 200);
+  d = (await phone.state()).doc; assert.ok(d.parents[0].pic && d.adult.pic !== d.parents[0].pic);
+  for (const op of [['padd', MUM], ['padd', { ...MUM, id: 'adult' }], ['padd', { ...MUM, id: 'kid1' }], ['pset', 'p1', 'look', {}], ['pset', 'p1', 'n', ''], ['pdel', 'adult'], ['kidadd', { ...KID, id: 'p1' }], ['kiddel', 'p1'], ['bonus', 'p1', 30]]) assert.equal((await phone.do(op)).res.ok, false, op.join());
+  const b = V.clone(d); b.parents[0].n = 'Ami'; b.parents.push({ id: 'p2', n: 'Gran', a: 1, look: V.mkLook('velvet') }); assert.deepEqual(V.apply(d, V.diff(d, b).main), b);
+  for (const i of [2, 3, 4, 5]) assert.ok((await phone.do(['padd', { ...MUM, id: 'p' + i }])).res.ok); assert.equal((await phone.do(['padd', { ...MUM, id: 'p6' }])).res.code, 'limit');
+  await phone.do(['kiddel', 'kid1']); assert.equal((await see(phone, d.parents[0].pic)).status, 200, 'removing a child leaves the photo of a parent');
+  assert.ok((await phone.do(['pdel', 'p1'])).res.ok); assert.equal((await see(phone, d.parents[0].pic)).status, 404); assert.equal((await phone.state()).doc.prog.p1, undefined);
+});
 test('frame photos reach the TV, stay in the family, and go when removed', async () => {
   const { phone, a } = await home(), big = JPG(4e5), small = JPG(5e3), r = await phone.post('frame/add', { data: as64(big), thumb: as64(small) }); assert.equal(r.status, 200, r.error);
   assert.deepEqual((await a.state()).doc.frame, [r.id]); assert.deepEqual(Buffer.from(await (await see(a, r.id)).arrayBuffer()), big); assert.deepEqual(Buffer.from(await (await see(a, r.id, '&s=1')).arrayBuffer()), small);
@@ -212,3 +226,45 @@ test('Google Photos: chosen photos are copied, other people\'s links are refused
     assert.ok(seen.some(x => x[0] === 'DELETE') && seen.some(x => x[1] === '/revoke')); assert.ok(seen.filter(x => x[1].startsWith('/p/')).every(x => x[2] === 'Bearer tok'));
   } finally { h.stop(); fake.close(); }
 });
+
+/* ---------- Haven, played by a small stand-in with one home ---------- */
+const haven = async f => {
+  const st = { todos: [], waiting: [], time: [], treats: [{ id: 'tr1', title: 'Film night', cost: 50, minutes: 45 }], acts: [], tokens: new Set(), down: 0 }, H = require('node:http').createServer(async (req, res) => {
+    let b = ''; for await (const c of req) b += c; const at = req.url.split('/').pop(), out = (n, o) => { res.writeHead(n, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); }, body = b && JSON.parse(b), token = (req.headers.authorization || '').slice(7);
+    const people = [['h-mum', 'Amina Bello', 'OWNER'], ['h-dad', 'Tunde Bello', 'PARTNER'], ['h-ada', 'Ada Bello', 'CHILD'], ['h-ben', 'Ben Bello', 'CHILD']].map(([id, name, role]) => ({ id, name, role, decides: role !== 'CHILD', earns: null })), board = () => ({ household: { name: 'Bello home', timezone: 'Africa/Lagos', today: '2026-12-24' }, shares: ['todos', 'rewards', 'approvals'], connectedBy: 'h-mum', people, todos: st.todos, events: [], shopping: [], treats: st.treats, waiting: st.waiting, time: st.time });
+    if (st.down) return out(500, {}); if (at === 'connect') { if (body.code !== 'GOOD2345') return out(404, { error: 'That code was not found.', code: 'code' }); const t = 'hvs_' + rnd() + rnd(); st.tokens.add(t); return out(200, { token: t, board: board() }); }
+    if (!st.tokens.has(token)) return out(401, { error: 'Not connected.', code: 'disconnected' }); if (at === 'board') return out(200, board()); if (at === 'disconnect') { st.tokens.delete(token); return out(200, { ok: true }); }
+    st.acts.push(body); if (body.id === 'refuse') return out(409, { error: 'Someone else already has that one.', code: 'refused' }); const n = st.todos.find(t => t.id === body.id); if (n && body.do === 'done') { n.status = 'DONE'; if (n.minutes) st.time = st.time.filter(e => e.id !== 'e-' + n.id).concat({ id: 'e-' + n.id, who: n.who, minutes: body.as === n.who ? 0 : n.minutes }); } if (n && body.do === 'todo') { n.status = 'TODO'; st.time.forEach(e => { if (e.id === 'e-' + n.id) e.minutes = 0; }); }
+    out(200, { message: 'Done.', board: board() });
+  }); await new Promise(ok => H.listen(0, '127.0.0.1', ok)); const srv = await launch({ HAVEN_URL: `http://127.0.0.1:${H.address().port}` });
+  const note = (id, who, minutes = 0) => st.todos.push({ id, title: id, note: '', status: 'TODO', priority: 2, dueAt: null, repeats: '', who, minutes, reward: '' }), sql = async (q, ...v) => { const c = new (require('pg').Client)({ connectionString: pg.url }); await c.connect(); const r = await c.query(q, v); await c.end(); return r.rows; };
+  try { await fresh(); const h = await home(); for (const d of [h.phone, h.a, h.b]) d.url = srv.url; await f({ ...h, st, note, sql, stale: () => sql('UPDATE havens SET checked=0'), key: () => 'k-' + rnd() }); } finally { srv.stop(); H.close(); H.closeAllConnections(); }
+};
+test('Haven: a parent connects it, people are matched by name, and every screen gets the board', () => haven(async ({ phone, a, note, sql, st }) => {
+  assert.equal((await phone.state()).haven, null); note('n1', 'h-ada'); const was = await a.mark(); assert.equal((await phone.post('haven/connect', { code: 'WRONG' })).code, 'code'); assert.equal((await a.post('haven/connect', { code: 'GOOD2345' })).status, 401, 'not from a TV');
+  assert.equal((await phone.post('haven/connect', { code: 'GOOD2345' })).status, 200); assert.notEqual(await a.mark(), was); const s = await a.state(); assert.equal(s.mark, await a.mark());
+  assert.deepEqual([s.haven.board.household.name, s.haven.board.todos.length, s.haven.people], ['Bello home', 1, { kid1: 'h-ada', adult: 'h-mum' }]);
+  const [row] = await sql('SELECT token FROM havens'), [token] = st.tokens; assert.ok(!row.token.includes(token) && !JSON.stringify(s).includes(token), 'the token is not readable in the database or on a device');
+  assert.equal((await a.post('haven/people', { who: 'adult', id: 'h-dad' })).status, 403); assert.equal((await phone.post('haven/people', { who: 'adult', id: 'nobody' })).status, 400); assert.equal((await phone.post('haven/people', { who: 'adult', id: 'h-dad' })).status, 200); assert.equal((await a.state()).haven.people.adult, 'h-dad');
+  assert.equal((await phone.post('haven/disconnect')).status, 200); assert.equal(st.tokens.size, 0); assert.equal((await a.state()).haven, null); assert.equal((await phone.post('haven/act', { do: 'done', id: 'n1', as: 'adult', key: 'k-12345678' })).code, 'disconnected');
+}));
+test('Haven: earned TV time is added once, follows changes, and is not taken from another day', () => haven(async ({ phone, a, b, st, note, sql, stale }) => {
+  await phone.do(['used', 'kid1', 0, 'x']); note('n1', 'h-ada', 25); await phone.post('haven/connect', { code: 'GOOD2345' }); const bonus = async () => kid(await phone.state()).bonus; st.time.push({ id: 'e1', who: 'h-ada', minutes: 20 }, { id: 'e2', who: 'h-ben', minutes: 99 });
+  await a.mark(); assert.equal(await bonus(), 0, 'fetched only now and then'); await stale(); await Promise.all([a.mark(), b.mark(), phone.mark(), a.mark()]); assert.equal(await bonus(), 20); await stale(); await a.mark(); await stale(); await b.mark(); assert.equal(await bonus(), 20, 'not twice');
+  st.time[0].minutes = 35; await stale(); await a.mark(); assert.equal(await bonus(), 35); st.time[0].minutes = 0; await stale(); await a.mark(); assert.equal(await bonus(), 0, 'taken back the same day');
+  st.time[0].minutes = 30; await stale(); await a.mark(); assert.equal(await bonus(), 30); await sql("UPDATE haven_time SET day='2020-01-01'"); st.time[0].minutes = 0; await stale(); await a.mark(); assert.equal(await bonus(), 30, 'a day that is over is left alone'); await stale(); await a.mark(); assert.equal(await bonus(), 30);
+  await phone.do(['kidadd', { ...KID, id: 'kid2', n: 'Ben' }]); await phone.post('haven/people', { who: 'kid2', id: 'h-ben' }); assert.equal((await phone.state()).doc.kids[1].bonus, 99, 'given as soon as Vela knows who it is for');
+  await phone.post('haven/connect', { code: 'GOOD2345' }); await stale(); await a.mark(); assert.equal(await bonus(), 30, 'connecting again gives nothing twice');
+}));
+test('Haven: a child can only speak for themselves until the PIN is entered', () => haven(async ({ phone, a, st, note, key }) => {
+  note('mine', 'h-ada', 20); note('anyone', null); note('mums', 'h-mum'); note('bens', 'h-ben'); await phone.do(['kidadd', { ...KID, id: 'kid2', n: 'Zed' }]); await phone.post('haven/connect', { code: 'GOOD2345' }); const go = (d, as, what, id, x = {}) => d.post('haven/act', { do: what, id, as, key: key(), ...x });
+  for (const [as, what, id] of [['kid1', 'done', 'mums'], ['kid1', 'done', 'bens'], ['adult', 'done', 'mine'], ['adult', 'approve', 'w1'], ['kid1', 'approve', 'w1'], ['adult', 'treat', 'tr1'], ['kid1', 'claim', 'mums'], ['kid1', 'todo', 'anyone'], ['kid1', 'done', 'nothere']]) assert.equal((await go(a, as, what, id)).status, 403, [as, what, id].join());
+  assert.equal((await go(a, 'adult', 'add', '', { title: 'More telly', minutes: 200 })).status, 403); assert.equal((await go(a, 'kid2', 'done', 'anyone')).code, 'people', 'not matched to anyone'); for (const as of ['__proto__', 'constructor', '', null, 'h-mum']) assert.equal((await go(a, as, 'done', 'anyone')).code, 'people'); assert.equal((await go(a, 'kid1', 'drop', 'mine')).status, 400); assert.equal(st.acts.length, 0, 'none of that reached Haven');
+  assert.equal((await go(a, 'kid1', 'done', 'mine')).status, 200); assert.equal(st.acts[0].as, 'h-ada'); assert.equal(kid(await a.state()).bonus, 0, 'waits for a check'); assert.equal((await go(a, 'kid1', 'treat', 'tr1')).status, 200); assert.equal((await go(a, 'adult', 'done', 'mums')).status, 200, 'a parent’s own note needs no PIN'); assert.equal((await go(a, 'kid1', 'claim', 'anyone')).status, 200);
+  await go(a, 'kid1', 'todo', 'mine'); await a.post('unlock', { pin: PIN }); const r = await go(a, 'adult', 'done', 'mine'); assert.equal(r.status, 200); assert.equal(kid(await a.state()).bonus, 20, 'time arrives with the answer'); st.time.push({ id: 'z', who: 'h-ada', minutes: 5 }); assert.equal((await go(phone, 'adult', 'approve', 'w1')).status, 200); assert.equal(kid(await a.state()).bonus, 25);
+}));
+test('Haven: when it is away the last board stays, and a connection ended there is noticed', () => haven(async ({ phone, a, st, note, stale, key }) => {
+  note('n1', 'h-ada'); await phone.post('haven/connect', { code: 'GOOD2345' }); st.down = 1; await stale(); assert.ok(await a.mark()); let s = await a.state(); assert.equal(s.haven.board.todos.length, 1); assert.equal(s.haven.lost, false); assert.equal((await a.post('haven/act', { do: 'done', id: 'n1', as: 'kid1', key: key() })).code, 'away');
+  st.down = 0; note('refuse', null); await stale(); await a.mark(); const no = await a.post('haven/act', { do: 'claim', id: 'refuse', as: 'kid1', key: key() }); assert.deepEqual([no.status, no.error], [409, 'Someone else already has that one.']); st.tokens.clear(); await stale(); const was = await a.mark(); s = await a.state(); assert.equal(s.haven.lost, true); assert.equal(s.mark, was);
+  assert.equal((await phone.post('haven/connect', { code: 'GOOD2345' })).status, 200); assert.equal((await a.state()).haven.lost, false); await phone.do(['kidadd', { ...KID, id: 'kid3' }]); assert.equal((await phone.state()).haven.board.todos.length, 2);
+}));

@@ -44,9 +44,12 @@
     show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG,
     frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
   const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
-  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; for (const k of d.kids) k.apps ??= []; return d; }; // records made before real apps existed
+  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.parents ??= []; for (const k of d.kids) k.apps ??= []; return d; }; // records made before real apps existed
 
-  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [] });
+  /* The first parent is "adult", and has been since before there could be more. Others are listed in "parents". All of them use the same PIN and sign-in;
+     what each has of their own is a name, a picture, a look and their place in what they watch. */
+  const PARENTS = 5, adults = d => [['adult', d.adult], ...(d.parents || []).map(p => [p.id, p])], adult = (d, i) => adults(d).find(x => x[0] === i)?.[1];
+  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, parents: [], kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [] });
 
   /* What changed between two copies. "main" must arrive promptly and in one piece; "meter" is the
      running count of minutes and playback positions, which can be collected and sent less often. */
@@ -74,7 +77,12 @@
       }
       if (!same(lookOf(o.look), lookOf(k.look))) main.push(['look', k.id, lookOf(k.look)]);
     }
-    if (!same(lookOf(a.adult.look), lookOf(b.adult.look))) main.push(['look', 'adult', lookOf(b.adult.look)]);
+    for (const p of a.parents || []) if (!adult(b, p.id)) main.push(['pdel', p.id]);
+    for (const [i, p] of adults(b)) {
+      const o = adult(a, i); if (!o) { main.push(['padd', { id: i, n: p.n, a: p.a, look: lookOf(p.look) }]); continue; }
+      for (const f of ['n', 'a']) if (o[f] !== p[f]) main.push(['pset', i, f, p[f]]);
+      if (!same(lookOf(o.look), lookOf(p.look))) main.push(['look', i, lookOf(p.look)]);
+    }
     for (const f in HOME) if (a.home && b.home && a.home[f] !== b.home[f]) main.push(['home', f, b.home[f]]);
     for (const x of b.picks || []) if (!(a.picks || []).includes(x)) main.push(['pick', x, 1]);
     for (const x of a.picks || []) if (!(b.picks || []).includes(x)) main.push(['pick', x, 0]);
@@ -83,7 +91,7 @@
     for (const r of a.req) if (!b.req.some(x => x.id === r.id) && get(b, r.k)) main.push(['reqdel', r.id]);
     for (const r of b.req) if (!a.req.some(x => x.id === r.id)) main.push(['req', { id: r.id, k: r.k, t: r.t, v: r.v }]);
     for (const w in b.prog) {
-      if (w !== 'adult' && !get(b, w)) continue;
+      if (!adult(b, w) && !get(b, w)) continue;
       for (const t in b.prog[w]) { const v = Math.round(b.prog[w][t] * 1e5) / 1e5; if (Math.round((a.prog[w]?.[t] || 0) * 1e5) / 1e5 !== v) meter.push(['prog', w, t, v]); }
     }
     return { main, meter };
@@ -95,7 +103,7 @@
     if (t === 'used' || t === 'prog' || t === 'saved' || t === 'device') return true;
     if (t === 'req') return k?.t === 'title' || k?.t === 'app' || k?.v === 15;
     if (t === 'state') return y === 'todo' && z === 'wait';
-    if (t === 'look') return k === 'adult' || !!child?.canLook;
+    if (t === 'look') return !!adult(doc, k) || !!child?.canLook;
     return false;
   }
 
@@ -122,18 +130,25 @@
       }
       else if (t === 'taskdel') { const k = kid(a); k.tasks = k.tasks.filter(x => x.id !== b); }
       else if (t === 'state') { const o = kid(a).tasks.find(x => x.id === b); one(e, ['todo', 'wait', 'done']); if (!o || o.s !== c) conflict(); o.s = e; }
-      else if (t === 'look') { const l = checkLook(b); if (a === 'adult') d.adult.look = l; else kid(a).look = l; }
+      else if (t === 'look') { const l = checkLook(b); (adult(d, a) || kid(a)).look = l; }
       else if (t === 'home') { if (!Object.hasOwn(HOMES, a)) bad(); d.home = { ...HOME, ...d.home, [a]: HOMES[a](b) }; }
       else if (t === 'pick') { // a favourite artwork
         if (typeof a !== 'string' || !WORK.test(a)) bad(); const l = (d.picks || []).filter(x => x !== a); if (b) { if (l.length >= 300) no('limit', 'You can keep up to 300 favourites.'); l.push(a); } d.picks = l;
       }
       else if (t === 'saved') { if (!Array.isArray(a) || a.length > 30) no('limit', 'You can save up to 30 looks.'); d.saved = a.map(s => ({ n: text(s?.n, 40), l: checkLook(s.l) })); }
       else if (t === 'kidadd') {
-        id(a?.id); if (a.id === 'adult' || d.kids.some(k => k.id === a.id)) conflict();
+        id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict();
         if (d.kids.length >= (ctx.maxKids ?? 1e3)) no('limit', `Your plan covers ${ctx.maxKids} children.`);
         const k = { id: a.id }; for (const f of ['n', 'a', 'max', 'wk', 'we', 'bed']) k[f] = FIELDS[f](a[f]);
         d.kids.push(Object.assign(k, { used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, off: [], blocked: [], ok: [], apps: [], tasks: [], hist: [0, 0, 0, 0, 0, 0], look: checkLook(a.look) }));
       }
+      else if (t === 'padd') {
+        id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict(); d.parents ??= [];
+        if (d.parents.length >= PARENTS) no('limit', `A family can have up to ${PARENTS + 1} parents.`);
+        d.parents.push({ id: a.id, n: FIELDS.n(a.n), a: FIELDS.a(a.a), look: checkLook(a.look) });
+      }
+      else if (t === 'pset') { const p = adult(d, a) || no('conflict', 'That profile was removed on another device.'); if (b !== 'n' && b !== 'a') bad(); p[b] = FIELDS[b](c); }
+      else if (t === 'pdel') { if (!d.parents?.some(p => p.id === a)) conflict(); d.parents = d.parents.filter(p => p.id !== a); delete d.prog[a]; }
       else if (t === 'kiddel') { kid(a); d.kids = d.kids.filter(k => k.id !== a); d.req = d.req.filter(r => r.k !== a); delete d.prog[a]; }
       else if (t === 'req') {
         kid(a?.k); const r = { id: id(a.id), k: a.k, t: one(a.t, ['title', 'time', 'app']), v: a.t === 'title' ? id(a.v) : a.t === 'app' ? pkg(a.v) : int(a.v, 5, 120) };
@@ -145,7 +160,7 @@
         const list = a.apps.map(x => ({ p: pkg(x?.p), n: text(x.n, 60) })); if (ctx.device) d.tvapps[ctx.device] = { apps: list, guard: !!a.guard };
       }
       else if (t === 'prog') {
-        if (a !== 'adult') kid(a); id(b); num(c, 0, 1);
+        if (!adult(d, a)) kid(a); id(b); num(c, 0, 1);
         const p = Object.hasOwn(d.prog, a) ? d.prog[a] : d.prog[a] = {};
         if (!Object.hasOwn(p, b) && Object.keys(p).length >= 2000) bad(); p[b] = c;
       }
@@ -154,6 +169,11 @@
     return d;
   }
 
+  /* Extra minutes for one child, from a parent or a reward. Someone who has gone over their time gets all of the new minutes. */
+  function give(k, m, day) {
+    const lim = () => ([0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay()) ? k.we : k.wk) + k.bonus;
+    if (m > 0 && lim() * 60 < k.used) k.bonus += Math.ceil(k.used / 60 - lim()); k.bonus += m; if (lim() < 0) k.bonus -= lim(); k.bonus = Math.max(-1440, Math.min(1440, k.bonus));
+  }
   const next = day => new Date(Date.parse(day + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
   /* Starts a new day: yesterday joins the history, time and extras reset, finished tasks open again. */
   function rollover(doc, today) {
@@ -165,5 +185,5 @@
     }
     d.day = today; return d;
   }
-  return { fix, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+  return { fix, give, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
 });
