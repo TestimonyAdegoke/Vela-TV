@@ -34,10 +34,12 @@
     n: x => text(x, 20), a: x => int(x, 0, 5), max: x => one(x, [0, 7, 12, 16]), wk: x => int(x, 0, 480), we: x => int(x, 0, 480),
     bed: x => num(x, 17, 23.75), ext: x => num(x, 0, Date.now() + 864e5), paused: Boolean, show: Boolean, cast: Boolean, canLook: Boolean,
     // Play: whether it is allowed, whether learning and family games leave screen time alone, and the minutes three rounds of learning earn each day. sug: suggestions from apps that have no age rating
-    games: Boolean, free: Boolean, ffree: Boolean, sug: Boolean, earn: x => one(x, [0, 5, 10, 15, 20])
+    // age: 0 when a parent has not said
+    games: Boolean, free: Boolean, ffree: Boolean, sug: Boolean, earn: x => one(x, [0, 5, 10, 15, 20]), age: x => int(x, 0, 17)
   };
-  const FLAGS = ['paused', 'show', 'cast', 'canLook', 'games', 'free', 'ffree', 'sug'], NEWKID = () => ({ games: true, free: false, ffree: false, sug: false, earn: 0, rounds: 0, learnt: {} });
-  const LEARN = ['count', 'spell', 'pairs', 'next', 'clock', 'robot', 'world', 'odd', 'echo', 'shop'], ROUNDS = 3; // the learning games in app/games.js
+  const FLAGS = ['paused', 'show', 'cast', 'canLook', 'games', 'free', 'ffree', 'sug'], NEWKID = () => ({ games: true, free: false, ffree: false, sug: false, earn: 0, age: 0, rounds: 0, learnt: {} });
+  const LEARN = ['count', 'abc', 'spell', 'read', 'things', 'pairs', 'next', 'clock', 'robot', 'world', 'odd', 'echo', 'shop'], ROUNDS = 3; // the learning games in app/games.js
+  const LEVELS = { count: 12, spell: 8, read: 8, things: 6 }, TOPS = [...LEARN, 'climb', 'dance', 'know', 'five', 'quiz', 'act', 'four', 'close']; // how far each game goes (others to 5), and the games that keep scores
   const PKG = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,12}$/, pkg = x => typeof x === 'string' && x.length <= 120 && PKG.test(x) ? x : bad();
   // off, blocked and ok belong to the sample catalogue; apps holds the real Android apps this child may open.
   const LISTS = ['off', 'blocked', 'ok', 'apps'];
@@ -48,7 +50,7 @@
     show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG, hist: FLAG,
     frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
   const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
-  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) { k.apps ??= []; for (const [f, x] of Object.entries(NEWKID())) k[f] ??= x; } return d; }; // records made before real apps existed
+  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.best ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) { k.apps ??= []; for (const [f, x] of Object.entries(NEWKID())) k[f] ??= x; } return d; }; // records made before real apps existed
 
   /* What parents have blocked, or marked as always fine: one video or show, everything from one channel, or titles with a word in them. "who" is one
      child, or '' for all. The most exact rule wins: a video before its channel, a channel before a word, one child's own before everybody's. So one good
@@ -62,7 +64,7 @@
   /* The first parent is "adult", and has been since before there could be more. Others are listed in "parents". All of them use the same PIN and sign-in;
      what each has of their own is a name, a picture, a look and their place in what they watch. */
   const PARENTS = 5, adults = d => [['adult', d.adult], ...(d.parents || []).map(p => [p.id, p])], adult = (d, i) => adults(d).find(x => x[0] === i)?.[1];
-  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, parents: [], kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [], rules: [] });
+  const newDoc = day => ({ day, adult: { n: 'Parents', a: 0, look: mkLook('clear') }, parents: [], kids: [], req: [], saved: [], prog: { adult: {} }, tvapps: {}, home: { ...HOME }, frame: [], picks: [], rules: [], best: {} });
 
   /* What changed between two copies. "main" must arrive promptly and in one piece; "meter" is the
      running count of minutes and playback positions, which can be collected and sent less often. */
@@ -93,6 +95,8 @@
       if (!same(lookOf(o.look), lookOf(k.look))) main.push(['look', k.id, lookOf(k.look)]);
     }
     for (const p of a.parents || []) if (!adult(b, p.id)) main.push(['pdel', p.id]);
+    // Scores: best[game][person] = { s: highest score, w: games won }
+    for (const g in b.best || {}) for (const w in b.best[g]) { if (!adult(b, w) && !get(b, w)) continue; const n = b.best[g][w], o = a.best?.[g]?.[w] || { s: 0, w: 0 }; if (n.s > o.s || n.w > o.w) main.push(['score', w, g, n.s, Math.min(50, Math.max(0, n.w - o.w))]); }
     for (const [i, p] of adults(b)) {
       const o = adult(a, i); if (!o) { main.push(['padd', { id: i, n: p.n, a: p.a, look: lookOf(p.look) }]); continue; }
       for (const f of ['n', 'a']) if (o[f] !== p[f]) main.push(['pset', i, f, p[f]]);
@@ -117,7 +121,7 @@
   /* Without the parent PIN a TV may only count time, keep its place, ask, report a finished task and change looks. */
   function allowed(op, doc) {
     const [t, k, x, y, z] = op, child = doc.kids.find(c => c.id === k);
-    if (t === 'used' || t === 'prog' || t === 'saved' || t === 'device' || t === 'learn') return true;
+    if (t === 'used' || t === 'prog' || t === 'saved' || t === 'device' || t === 'learn' || t === 'score') return true;
     if (t === 'req') return k?.t === 'title' || k?.t === 'app' || k?.v === 15;
     if (t === 'state') return y === 'todo' && z === 'wait';
     if (t === 'look') return !!adult(doc, k) || !!child?.canLook;
@@ -140,8 +144,11 @@
         else if (c === ctx.yesterday) k.hist[5] = Math.min(1440, k.hist[5] + Math.round(b / 60)); // counted offline before midnight
       }
       else if (t === 'learn') { // kid, game, level reached, stars, day
-        const k = kid(a), was = (k.learnt ??= {})[one(b, LEARN)], [, , , , , on] = op; int(c, 1, 5); int(e, 0, 3); k.learnt[b] = { l: c, s: Math.max(was?.s || 0, e), n: Math.min(1e6, (was?.n || 0) + 1), last: e };
+        const k = kid(a), was = (k.learnt ??= {})[one(b, LEARN)], [, , , , , on] = op; int(c, 1, LEVELS[b] || 5); int(e, 0, 3); k.learnt[b] = { l: c, s: Math.max(was?.s || 0, e), n: Math.min(1e6, (was?.n || 0) + 1), last: e };
         if (on === d.day && e > 0) { k.rounds = Math.min(500, (k.rounds || 0) + 1); if (k.rounds === ROUNDS && k.earn) give(k, k.earn, d.day); }
+      }
+      else if (t === 'score') { // person, game, score, games won: only the best score is kept
+        if (!adult(d, a)) kid(a); one(b, TOPS); int(c, 0, 99999); int(e, 0, 50); const g = (d.best ??= {})[b] ??= {}, o = Object.hasOwn(g, a) ? g[a] : { s: 0, w: 0 }; g[a] = { s: Math.max(o.s, c), w: Math.min(1e6, o.w + e) };
       }
       else if (t === 'add') { one(b, LISTS); const l = kid(a)[b], v = listItem(b, c); if (!l.includes(v)) { if (l.length >= 500) bad(); l.push(v); } }
       else if (t === 'del') { one(b, LISTS); const k = kid(a); k[b] = k[b].filter(x => x !== c); }
@@ -175,8 +182,8 @@
         d.parents.push({ id: a.id, n: FIELDS.n(a.n), a: FIELDS.a(a.a), look: checkLook(a.look) });
       }
       else if (t === 'pset') { const p = adult(d, a) || no('conflict', 'That profile was removed on another device.'); if (b !== 'n' && b !== 'a') bad(); p[b] = FIELDS[b](c); }
-      else if (t === 'pdel') { if (!d.parents?.some(p => p.id === a)) conflict(); d.parents = d.parents.filter(p => p.id !== a); delete d.prog[a]; }
-      else if (t === 'kiddel') { kid(a); d.kids = d.kids.filter(k => k.id !== a); d.req = d.req.filter(r => r.k !== a); d.rules = (d.rules || []).filter(r => r.who !== a); delete d.prog[a]; }
+      else if (t === 'pdel') { if (!d.parents?.some(p => p.id === a)) conflict(); d.parents = d.parents.filter(p => p.id !== a); delete d.prog[a]; for (const g in d.best) delete d.best[g][a]; }
+      else if (t === 'kiddel') { kid(a); d.kids = d.kids.filter(k => k.id !== a); d.req = d.req.filter(r => r.k !== a); d.rules = (d.rules || []).filter(r => r.who !== a); delete d.prog[a]; for (const g in d.best) delete d.best[g][a]; }
       else if (t === 'req') {
         kid(a?.k); const r = { id: id(a.id), k: a.k, t: one(a.t, ['title', 'time', 'app']), v: a.t === 'title' ? id(a.v) : a.t === 'app' ? pkg(a.v) : int(a.v, 5, 120) };
         if (!d.req.some(x => x.k === r.k && x.t === r.t && x.v === r.v)) { if (d.req.length >= 50) no('limit', 'There are too many requests waiting.'); d.req.push(r); }
@@ -212,5 +219,5 @@
     }
     d.day = today; return d;
   }
-  return { LEARN, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+  return { LEARN, LEVELS, TOPS, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
 });

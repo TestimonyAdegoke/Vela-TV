@@ -103,12 +103,20 @@ Parents get a **Watching** page: a history for each child, blocking, and tags an
 
 ## Play: learning and family games
 
-21 games made for a remote control, in `app/games.js`, with their words in `app/words.js`. They run on the TV and need no internet, except Close Up, which shows paintings from the frame's collection.
+24 games made for a remote control, in `app/games.js`, with their words in `app/words.js` and the lessons (arithmetic, letters, spelling, reading, naming things) in `app/lessons.js`. They run on the TV and need no internet, except Close Up, which shows paintings from the frame's collection.
 
 - **Learn:** Count On, Spell It, Perfect Pairs, What Comes Next, Tell the Time, Robot Path, Big World, Odd One Out, Play It Back, Corner Shop, Paint Box. Five levels each (Paint Box has none), which go up after three stars and down after none.
 - **Play together:** Slides and Ladders, Freeze Dance, Know Me Best, Name Five, Story Time, Quiz Night, Act It Out, Four in a Row, Close Up, Table Talk.
 
 Parents choose for each child, under Play: whether games are allowed, whether learning or family games leave screen time alone (both use it at first), and the minutes three finished learning rounds earn, once a day. The server counts the rounds and gives the minutes; a TV only reports a finished round.
+
+**Lessons.** Count On has 12 levels, from counting to five up to missing numbers. A new level is first shown with real things (putting together, taking away, filling a ten, hopping along a number line, tens and ones, equal groups, fair shares, parts of a whole), then the child does it with the remote, then answers. A second mistake, or "Show me", plays the demonstration again with the same numbers. Letter Land, Spell It, Read It and What Is It? have 5, 8, 8 and 6 levels.
+
+**Age and level.** A parent sets each child's age under Play. It chooses the level a game starts at, how many choices there are, whether things are read aloud at first, and which games come first. After that each game moves up after three stars and down after none. Without an age, the child's age rating stands in for it.
+
+**Scores.** Right answers earn points, more at higher levels and for several in a row. The record keeps each person's best score and games won (`best` in the family record), the same on every TV; guests play without one. Each game shows its three best, and the Play page the family records.
+
+**Voices and music.** Nothing is spoken by the TV's own voice unless a recording cannot be loaded. `lines()` in `app/lessons.js` lists every sentence; `studio/voice.py` records them with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (an open voice model, Apache 2.0; British voices), and `studio/music.py` makes the music and effects from plain waves. After changing words, run `python studio/voice.py record 0 1` and then `python studio/voice.py pack`; only new sentences are recorded. A test fails if a sentence has no recording. The names of the family are shown, never spoken.
 
 Pictures: `node studio/play.cjs <folder> [names]` draws them, `python studio/play.py <folder>` packs them into `img/`.
 

@@ -28,6 +28,7 @@ class Page extends WebViewClient {
         try {
             if (p.equals("/tv")) return page();
             if (p.matches("/app/[a-z]+\\.js")) return ok("text/javascript", ctx.getAssets().open("web" + p), "no-cache");
+            if (p.matches("/voice/[a-z0-9-]+\\.(bin|json)")) return ok(p.endsWith("json") ? "application/json" : "application/octet-stream", ctx.getAssets().open("web" + p), "no-cache");
             if (p.matches("/img/[a-z]+\\.webp")) return ok("image/webp", ctx.getAssets().open("web" + p), "max-age=86400");
             if (p.matches("/img/[a-z-]+\\.jpg")) return ok("image/jpeg", ctx.getAssets().open("web" + p), "max-age=86400");
             if (p.matches("/native/(icon|mark)/[\\w.]+")) { String a = p.substring(13); byte[] b = p.startsWith("/native/icon") ? Apps.banner(ctx.getPackageManager(), a) : Apps.icon(ctx.getPackageManager(), a); if (b != null) return ok("image/png", new ByteArrayInputStream(b), "max-age=86400"); }
@@ -36,7 +37,7 @@ class Page extends WebViewClient {
         } catch (IOException e) { /* not found */ }
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), new ByteArrayInputStream(new byte[0]));
     }
-    private WebResourceResponse ok(String type, InputStream in, String cache) { return new WebResourceResponse(type, type.startsWith("image") ? null : "utf-8", 200, "OK", Map.of("Cache-Control", cache), in); }
+    private WebResourceResponse ok(String type, InputStream in, String cache) { return new WebResourceResponse(type, type.startsWith("image") || type.endsWith("stream") ? null : "utf-8", 200, "OK", Map.of("Cache-Control", cache), in); }
     private WebResourceResponse page() throws IOException {
         byte[] n = new byte[16]; new SecureRandom().nextBytes(n); String nonce = Base64.getEncoder().encodeToString(n), tag = "<script nonce=\"" + nonce + "\">";
         String html = Store.read(ctx.getAssets().open("web/index.html")).replaceFirst("<meta name=\"viewport\"[^>]*>", "<meta name=\"viewport\" content=\"width=1600\">").replace("<script>", tag + "window.VELA={\"mode\":\"tv\"}</script><script src=\"/app/shared.js\"></script><script src=\"/app/live.js\"></script>\n" + tag);

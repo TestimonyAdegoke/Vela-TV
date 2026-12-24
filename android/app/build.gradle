@@ -24,11 +24,11 @@ abstract class WebAssets extends DefaultTask {
     @Internal abstract DirectoryProperty getFrom()
     @OutputDirectory abstract DirectoryProperty getOut()
     @Inject abstract FileSystemOperations getFs()
-    @TaskAction void run() { fs.sync { from(getFrom()) { include 'index.html', 'app/*.js', 'img/*.jpg', 'img/*.webp' }; into getOut().dir('web') } }
+    @TaskAction void run() { fs.sync { from(getFrom()) { include 'index.html', 'app/*.js', 'img/*.jpg', 'img/*.webp', 'voice/*' }; into getOut().dir('web') } }
 }
 def web = tasks.register('webAssets', WebAssets) {
     from.set(rootProject.layout.projectDirectory.dir('..'))
-    files.from(rootProject.fileTree('..') { include 'index.html', 'app/*.js', 'img/*.jpg', 'img/*.webp' })
+    files.from(rootProject.fileTree('..') { include 'index.html', 'app/*.js', 'img/*.jpg', 'img/*.webp', 'voice/*' })
 }
 androidComponents.onVariants(androidComponents.selector().all()) { v ->
     v.sources.assets.addGeneratedSourceDirectory(web, { it.out })
