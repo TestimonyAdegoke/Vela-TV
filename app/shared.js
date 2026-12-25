@@ -45,8 +45,9 @@
   const LISTS = ['off', 'blocked', 'ok', 'apps'];
   const listItem = (l, x) => l === 'off' ? text(x, 20) : l === 'apps' ? pkg(x) : id(x);
   // The family's name and how the photo frame behaves, the same on every TV. "frame" lists the photos; the pictures themselves are kept by the server.
-  const HOME = { fam: '', on: 1, after: 5, every: 20, style: 'Full', clock: 1, name: 1, hours: 4, show: 'Photos', art: 'light,land,sea,bloom', frame: 'Walnut', mat: 'Ivory', wall: 'Plaster', label: 1, hist: 1 }, FLAG = x => x ? 1 : 0;
-  const HOMES = { fam: x => x === '' ? '' : text(x, 24), on: FLAG, clock: FLAG, name: FLAG, after: x => one(x, [1, 3, 5, 10, 15, 30]), every: x => one(x, [10, 20, 45, 120]), hours: x => one(x, [1, 2, 4, 8]), style: x => one(x, ['Full', 'Mat', 'Gallery', 'Collage']),
+  const HOME = { fam: '', on: 1, after: 5, every: 20, style: 'Full', clock: 1, name: 1, hours: 4, trans: 'Dissolve', pace: 'Smooth', motion: 'In', show: 'Photos', art: 'light,land,sea,bloom', frame: 'Walnut', mat: 'Ivory', wall: 'Plaster', label: 1, hist: 1 }, FLAG = x => x ? 1 : 0;
+  const HOMES = { fam: x => x === '' ? '' : text(x, 24), on: FLAG, clock: FLAG, name: FLAG, after: x => one(x, [1, 3, 5, 10, 15, 30]), every: x => one(x, [10, 20, 45, 120]), hours: x => one(x, [1, 2, 4, 8]), style: x => one(x, ['Full', 'Float', 'Mat', 'Gallery', 'Trio', 'Salon', 'Shelf', 'Split', 'Prints', 'Collage', 'Mosaic', 'Film', 'Magazine', 'Mixed']),
+    trans: x => one(x, ['Dissolve', 'Dip', 'Zoom', 'Glide', 'Push', 'Rise', 'Wipe', 'Curtain', 'Page', 'Flip', 'Stack', 'Assemble', 'Surprise', 'None']), pace: x => one(x, ['Calm', 'Smooth', 'Quick']), motion: x => one(x, ['Still', 'In', 'Out', 'Pan', 'Drift', 'Mixed']),
     show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG, hist: FLAG,
     frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
   const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
@@ -219,5 +220,5 @@
     }
     d.day = today; return d;
   }
-  return { LEARN, LEVELS, TOPS, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+  return { HOMES, LEARN, LEVELS, TOPS, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
 });

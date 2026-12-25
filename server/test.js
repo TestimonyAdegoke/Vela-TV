@@ -79,7 +79,8 @@ test('without the PIN a TV cannot loosen anything', async () => {
   const e = (await a.state()).doc; assert.deepEqual([e.home.show, e.home.art, e.home.style, e.home.frame, e.home.mat, e.picks], ['Both', 'sea,fav', 'Mat', 'Gold', 'Ivory', ['1947.209', '1930.189']]);
   assert.ok((await phone.do(['pick', '1947.209', 0], ['home', 'art', ''])).res.ok); assert.deepEqual((await a.state()).doc.picks, ['1930.189']);
   for (const op of [['pick', '1947.209', 1], ['home', 'art', 'sea'], ['home', 'show', 'Art']]) assert.equal((await a.do(op)).res.ok, false, 'a locked TV cannot');
-  for (const op of [['pick', '../x', 1], ['pick', 5, 1], ['home', 'art', 'a,,b'], ['home', 'art', 'x'.repeat(300)], ['home', 'show', 'All'], ['home', 'frame', '#fff;x']]) assert.equal((await phone.do(op)).res.ok, false, op.join());
+  assert.ok((await phone.do(['home', 'style', 'Salon'], ['home', 'trans', 'Curtain'], ['home', 'pace', 'Calm'], ['home', 'motion', 'Drift'], ['home', 'frame', 'Florentine'])).res.ok); const g = (await a.state()).doc.home; assert.deepEqual([g.style, g.trans, g.pace, g.motion, g.frame], ['Salon', 'Curtain', 'Calm', 'Drift', 'Florentine']);
+  for (const op of [['home', 'trans', 'Spin'], ['home', 'motion', ''], ['home', 'pace', 3], ['home', 'style', 'toString'], ['pick', '../x', 1], ['pick', 5, 1], ['home', 'art', 'a,,b'], ['home', 'art', 'x'.repeat(300)], ['home', 'show', 'All'], ['home', 'frame', '#fff;x']]) assert.equal((await phone.do(op)).res.ok, false, op.join());
 });
 test('the PIN opens parent settings, and locking closes them', async () => {
   const { a } = await home(); assert.equal((await a.post('unlock', { pin: PIN })).status, 200); assert.ok((await a.do(['bonus', 'kid1', 15])).res.ok);
@@ -200,6 +201,11 @@ test('a child added with the button is saved', async () => {
   const r = await phone.do(...V.diff(a, b).main); assert.ok(r.res.ok, r.res.error); assert.deepEqual(V.diff(r.doc, b).main, [], 'nothing left to send');
 });
 
+test('every layout, transition, movement and frame the page offers can be saved', () => {
+  const noop = { style: {}, set textContent(x) { } }, w = {}; require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '../app/frame.js'), 'utf8'), { window: w, document: { createElement: () => noop, head: { append() { } } } }); const F = w.VelaFrame, V = require('../app/shared.js');
+  for (const [f, o] of [['style', F.LAYOUTS], ['trans', F.TRANS], ['pace', F.PACE], ['motion', F.MOTION], ['frame', F.FRAMES], ['mat', F.MATS], ['wall', F.WALLS]]) for (const k of Object.keys(o)) V.HOMES[f](k);
+  for (const k of Object.keys(F.FRAMES)) assert.doesNotMatch(F.swatch(k), /NaN|undefined/, k); for (const k of Object.keys(F.LAYOUTS)) assert.doesNotMatch(F.icon(k), /undefined/, k);
+});
 /* ---------- Names, the photo frame and Google Photos ---------- */
 // The tests above use up what one address may do in an hour, so the counters start again here.
 const fresh = async () => { const c = new (require('pg').Client)({ connectionString: pg.url }); await c.connect(); await c.query('DELETE FROM limits'); await c.end(); };
