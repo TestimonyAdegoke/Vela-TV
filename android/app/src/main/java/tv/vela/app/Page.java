@@ -32,8 +32,8 @@ class Page extends WebViewClient {
             if (p.matches("/app/[a-z]+\\.js")) return ok("text/javascript", ctx.getAssets().open("web" + p), "no-cache");
             if (p.matches("/voice/[a-z0-9-]+\\.(bin|json)")) return ok(p.endsWith("json") ? "application/json" : "application/octet-stream", ctx.getAssets().open("web" + p), "no-cache");
             if (p.matches("/film/[a-z]+\\.mp4")) return film("web" + p, r.getRequestHeaders());
-            if (p.matches("/img/[a-z]+\\.webp")) return ok("image/webp", ctx.getAssets().open("web" + p), "max-age=86400");
-            if (p.matches("/img/[a-z-]+\\.jpg")) return ok("image/jpeg", ctx.getAssets().open("web" + p), "max-age=86400");
+            if (p.matches("/img/[a-z0-9-]+\\.webp")) return ok("image/webp", ctx.getAssets().open("web" + p), "max-age=86400");
+            if (p.matches("/img/[a-z0-9-]+\\.jpg")) return ok("image/jpeg", ctx.getAssets().open("web" + p), "max-age=86400");
             if (p.matches("/native/(icon|mark)/[\\w.]+")) { String a = p.substring(13); byte[] b = p.startsWith("/native/icon") ? Apps.banner(ctx.getPackageManager(), a) : Apps.icon(ctx.getPackageManager(), a); if (b != null) return ok("image/png", new ByteArrayInputStream(b), "max-age=86400"); }
             if (p.matches("/native/(logo|tone)/[\\w.]+")) { boolean tone = p.startsWith("/native/tone"); byte[] b = Apps.logo(ctx, p.substring(13), tone); if (b != null) return ok(tone ? "application/json" : "image/png", new ByteArrayInputStream(b), "max-age=3600"); }
             if (p.matches("/native/art/[wp]\\d+")) { InputStream in = Shows.art(ctx, p.substring(12)); if (in != null) return ok("image/jpeg", in, "max-age=3600"); }

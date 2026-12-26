@@ -397,3 +397,10 @@ test('the website can be installed; the TV page cannot', async () => {
   for (const i of j.icons) { const r = await get(i.src); assert.equal(r.t, 'image/png'); assert.equal(`${r.b.readUInt32BE(16)}x${r.b.readUInt32BE(20)}`, i.sizes); } assert.match((await get('/sw.js')).t, /javascript/); for (const f of ['/app/icon-180.png', '/app/badge.png']) assert.equal((await get(f)).s, 200);
   const p = await get('/'), tv = await get('/tv'); assert.match(p.b.toString(), /rel="manifest"/); assert.match(p.csp, /worker-src 'self'/); assert.doesNotMatch(tv.b.toString(), /rel="manifest"/);
 });
+
+test('the TV app hands out every picture, script and recording it is packed with', () => {
+  const root = path.join(__dirname, '..'), java = fs.readFileSync(path.join(root, 'android/app/src/main/java/tv/vela/app/Page.java'), 'utf8');
+  const rules = [...java.matchAll(/p\.matches\("(\/(?:app|voice|film|img)\/[^"]+)"\)/g)].map(m => new RegExp('^' + m[1].replaceAll('\\\\', '\\') + '$')); assert.ok(rules.length >= 5);
+  const packed = { app: /^(?!sw\.).*\.js$/, img: /\.(jpg|webp)$/, voice: /./ };
+  for (const d in packed) { const all = fs.readdirSync(path.join(root, d)).filter(f => packed[d].test(f)); assert.ok(all.length); assert.deepEqual(all.filter(f => !rules.some(r => r.test(`/${d}/${f}`))), []); }
+});
