@@ -8,7 +8,7 @@ import sys,os,json,io,re,unicodedata,subprocess
 import imageio_ffmpeg
 D=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(os.path.dirname(D)); FF=imageio_ffmpeg.get_ffmpeg_exe(); FPS=24
 S=json.load(open(D+'/stories.json',encoding='utf8')); TM=json.load(open(D+'/kit/time.json',encoding='utf8')); ORDER=['creation','noah','david','christmas']
-COL=dict(creation=('#3f8f9a','#07242e'),noah=('#4f7f9c','#0d2233'),david=('#c07a3a','#33190a'),christmas=('#4a5fb0','#0c1434')); COVER=dict(creation=('beasts',.55),noah=('end',.92),david=('meet',.8),christmas=('visit',.6))
+COL=dict(creation=('#3f8f9a','#07242e'),noah=('#4f7f9c','#0d2233'),david=('#c07a3a','#33190a'),christmas=('#4a5fb0','#0c1434')); COVER=dict(creation=('beasts',.55),noah=('end',.92),david=('meet',.8),christmas=('end',.665))
 norm=lambda t:re.sub(r'[^a-z0-9%]+',' ',re.sub('[\u0300-\u036f]','',unicodedata.normalize('NFD',t)).lower()).strip()
 q=lambda t:t.replace("'",'’')
 def shots(st): return sorted({l[2] for l in S[st]['lesson']}|{x[3] for x in S[st]['quiz']})
@@ -41,5 +41,5 @@ def pics(st):
     def put(f,o,w,k=82): im=Image.open(f).convert('RGB'); im.resize((w,w*9//16),Image.LANCZOS).save(f'{ROOT}/img/{o}.jpg',quality=k,optimize=True,progressive=True)
     c=frame(st,*COVER[st]); put(c,'play-'+st,1600); put(c,f'play-{st}-s',480)
     for sh in shots(st): put(frame(st,sh,PICK.get((st,sh),.6)),f'tale-{st}-{sh}',1280,80)
-PICK={('david','giant'):.7,('noah','dove'):.75,('noah','rainbow'):.85,('noah','end'):.9,('creation','light'):.8,('creation','land'):.9,('creation','lights'):.9,('david','sling'):.5}
+PICK={('david','giant'):.7,('noah','dove'):.75,('noah','rainbow'):.85,('noah','end'):.9,('creation','light'):.8,('creation','land'):.9,('creation','lights'):.9,('david','sling'):.5,('david','stones'):.99,('christmas','visit'):.44}
 if __name__=='__main__': words() if sys.argv[1]=='words' else [film(x) for x in sys.argv[2:]]

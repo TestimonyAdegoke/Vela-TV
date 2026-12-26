@@ -535,7 +535,7 @@ const playRow=()=>canPlay()?rowOf('Play and learn',gamesOn().sort((a,b)=>(learnt
 const taleRow=()=>canTale()?rowOf('Bible stories',talesOn().map(gameCard).join(''),'sr'):'';
 const goalText=k=>!k?.earn?'':k.rounds>=ROUNDS?`You earned today’s ${k.earn} extra minutes.`:`${k.rounds?`${k.rounds} of ${ROUNDS} rounds done.`:`Finish ${ROUNDS} rounds of learning`} ${k.rounds?'Then you get':'today for'} ${k.earn} more minutes.`,ROUNDS=window.VelaShared?.ROUNDS||3;
 const speakable=t=>{const e=document.createElement('i');e.innerHTML=t;return e.textContent};
-const host=()=>({esc,exit(){drop();render()},go(id){gameOff();drop();A.game(id);render()},people:[...adults(),...S.kids.map(k=>[k.id,k])].map(([id,p])=>({id,n:p.n,av:av(p),lv:grown(id)?3:{0:1,7:2}[p.max]??3})),
+const host=()=>({esc,may:mayPlay,exit(){drop();render()},go(id){gameOff();drop();A.game(id);render()},people:[...adults(),...S.kids.map(k=>[k.id,k])].map(([id,p])=>({id,n:p.n,av:av(p),lv:grown(id)?3:{0:1,7:2}[p.max]??3})),
  level:levelOf,age:ageOf(),me:{id:S.me,n:person(S.me)?.n||'',av:av(person(S.me)||0)},tops:topsOf,score:keepScores,team(l){if(l)keepL('vela-team',l);else{const t=keepL('vela-team');return Array.isArray(t)?t:null}},record:g=>learnt(g)||{n:0},goal:()=>goalText(K()),left:()=>K()?`<span class="pl"><span data-left>${dur(left(K())/60)}</span> left</span>`:'',
  finish(g,l,s){const k=K();if(!s&&!l)return '';const w=learnt(g),n={l,s:Math.max(w?.s||0,s),n:(w?.n||0)+1,last:s};if(!k){const m=keepL('vela-play');(m[S.me]??={})[g]=n;keepL('vela-play',m);return ''}
   k.learnt[g]=n;if(s)k.rounds++;const now_=s&&k.earn&&k.rounds===ROUNDS;if(now_&&!LIVE)give(k,k.earn);save();return now_?`You earned ${k.earn} more minutes!`:s?goalText(k):''},
