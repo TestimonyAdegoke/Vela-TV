@@ -33,7 +33,7 @@ def film(st):
     for s in T['shots']: src+=['-framerate',str(FPS),'-start_number','1','-t',str(s['frames']/FPS),'-i',f"{D}/out/{st}/{s['id']}/%04d.png"]
     k=len(T['shots']); fades=f'fade=t=in:st=0:d=0.8,fade=t=out:st={L-1.4:.3f}:d=1.3,noise=alls=2:allf=t,format=yuv420p'; col='scale=in_range=pc:out_range=tv:out_color_matrix=bt709'
     fl=''.join(f'[{i}:v]' for i in range(k))+f'concat=n={k}:v=1[c];[c]{col},{fades},split[a][b];[b]scale=1280:720:flags=lanczos[w]'
-    tag=['-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart','-g','48']; au=['-map',f'{k}:a','-c:a','aac','-ar','48000','-t',f'{L:.3f}']
+    tag=['-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart','-g','48']; au=['-map',f'{k}:a','-af','volume=-1.5dB','-c:a','aac','-ar','48000','-t',f'{L:.3f}']
     subprocess.run([FF,'-y','-v','error','-stats']+src+['-i',f'{D}/kit/score/{st}.wav','-filter_complex',fl,'-map','[a]',*au,'-b:a','160k','-c:v','libx264','-preset','slow','-crf','20','-maxrate','7M','-bufsize','10M','-profile:v','high','-level','4.1',*tag,f'{ROOT}/film/tv/{st}.mp4','-map','[w]',*au,'-b:a','112k','-c:v','libx264','-preset','slow','-crf','24','-maxrate','1500k','-bufsize','4M','-profile:v','high','-level','3.1',*tag,f'{ROOT}/film/{st}.mp4'],check=True)
     pics(st); print(st,round(L,1),'s, TV',round(os.path.getsize(f'{ROOT}/film/tv/{st}.mp4')/1e6,1),'MB, web',round(os.path.getsize(f'{ROOT}/film/{st}.mp4')/1e6,1),'MB')
 def pics(st):
