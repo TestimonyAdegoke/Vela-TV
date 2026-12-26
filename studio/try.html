@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Try a game</title><body style="margin:0;background:#000"><div id="g"></div><script>
+/* Opens one game on its own: studio/try.html?id=bee&age=6&l=2 */
+(async()=>{const q=new URLSearchParams(location.search),t=await (await fetch('/index.html')).text();for(const s of t.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)){const e=document.createElement('style');e.textContent=s[1];document.head.append(e)}for(const l of t.matchAll(/<link[^>]+stylesheet[^>]*>/g))document.head.insertAdjacentHTML('beforeend',l[0]);
+document.documentElement.style.setProperty('--e','cubic-bezier(.2,.8,.2,1)');
+for(const n of ['words','lessons','making','tales','stories','games'])await new Promise(r=>{const e=document.createElement('script');e.src='/app/'+n+'.js';e.onload=r;document.head.append(e)});
+const made={},set={snd:0,mus:0,say:0},H={esc:x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),exit(){window.exited=1},go(){},people:[],level:()=>+(q.get('l')||1),age:+(q.get('age')||6),me:{id:'t',n:'Test',av:'<span class="av gu">T</span>'},tops:()=>[],score:()=>({people:[]}),team:()=>null,record:()=>({n:0}),goal:()=>'',left:()=>'<span class="pl">36 min left</span>',finish(...a){(window.done=window.done||[]).push(a);return ''},set(o){return Object.assign(set,o||{})},speak(){},hush(){},awake(){},keep(n,x){if(x)made[n]=JSON.parse(JSON.stringify(x));return made[n]},seen:()=>[],art:async()=>[]};
+window.H=H;window.gm=VelaGames.open(document.getElementById('g'),q.get('id'),H);document.querySelector('[data-g=go]')?.click();window.ready=1})()
+</script>

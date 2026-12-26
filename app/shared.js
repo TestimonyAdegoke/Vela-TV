@@ -34,12 +34,12 @@
     n: x => text(x, 20), a: x => int(x, 0, 5), max: x => one(x, [0, 7, 12, 16]), wk: x => int(x, 0, 480), we: x => int(x, 0, 480),
     bed: x => num(x, 17, 23.75), ext: x => num(x, 0, Date.now() + 864e5), paused: Boolean, show: Boolean, cast: Boolean, canLook: Boolean,
     // Play: whether it is allowed, whether learning and family games leave screen time alone, and the minutes three rounds of learning earn each day. sug: suggestions from apps that have no age rating
-    // age: 0 when a parent has not said
-    games: Boolean, free: Boolean, ffree: Boolean, sug: Boolean, earn: x => one(x, [0, 5, 10, 15, 20]), age: x => int(x, 0, 17)
+    // age: 0 when a parent has not said. bible: Bible stories are shown; bfree: they leave screen time alone
+    games: Boolean, free: Boolean, ffree: Boolean, bible: Boolean, bfree: Boolean, sug: Boolean, earn: x => one(x, [0, 5, 10, 15, 20]), age: x => int(x, 0, 17)
   };
-  const FLAGS = ['paused', 'show', 'cast', 'canLook', 'games', 'free', 'ffree', 'sug'], NEWKID = () => ({ games: true, free: false, ffree: false, sug: false, earn: 0, age: 0, rounds: 0, learnt: {} });
-  const LEARN = ['count', 'abc', 'spell', 'read', 'things', 'pairs', 'next', 'clock', 'robot', 'world', 'odd', 'echo', 'shop'], ROUNDS = 3; // the learning games in app/games.js
-  const LEVELS = { count: 12, spell: 8, read: 8, things: 6 }, TOPS = [...LEARN, 'climb', 'dance', 'know', 'five', 'quiz', 'act', 'four', 'close']; // how far each game goes (others to 5), and the games that keep scores
+  const FLAGS = ['paused', 'show', 'cast', 'canLook', 'games', 'free', 'ffree', 'bible', 'bfree', 'sug'], NEWKID = () => ({ games: true, free: false, ffree: false, bible: true, bfree: false, sug: false, earn: 0, age: 0, rounds: 0, learnt: {} });
+  const LEARN = ['count', 'abc', 'spell', 'read', 'things', 'pairs', 'next', 'clock', 'robot', 'world', 'odd', 'echo', 'shop', 'bee', 'turn'], TALES = ['creation', 'noah', 'david', 'christmas'], ROUNDS = 3; // the learning games in app/games.js, and the Bible stories in app/tales.js
+  const LEVELS = { count: 12, spell: 8, read: 8, things: 6, ...Object.fromEntries(TALES.map(t => [t, 2])) }, TOPS = [...LEARN, 'climb', 'dance', 'know', 'five', 'quiz', 'act', 'four', 'close']; // how far each game goes (others to 5), and the games that keep scores
   const PKG = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,12}$/, pkg = x => typeof x === 'string' && x.length <= 120 && PKG.test(x) ? x : bad();
   // off, blocked and ok belong to the sample catalogue; apps holds the real Android apps this child may open.
   const LISTS = ['off', 'blocked', 'ok', 'apps'];
@@ -145,7 +145,7 @@
         else if (c === ctx.yesterday) k.hist[5] = Math.min(1440, k.hist[5] + Math.round(b / 60)); // counted offline before midnight
       }
       else if (t === 'learn') { // kid, game, level reached, stars, day
-        const k = kid(a), was = (k.learnt ??= {})[one(b, LEARN)], [, , , , , on] = op; int(c, 1, LEVELS[b] || 5); int(e, 0, 3); k.learnt[b] = { l: c, s: Math.max(was?.s || 0, e), n: Math.min(1e6, (was?.n || 0) + 1), last: e };
+        const k = kid(a), was = (k.learnt ??= {})[one(b, [...LEARN, ...TALES])], [, , , , , on] = op; int(c, 1, LEVELS[b] || 5); int(e, 0, 3); k.learnt[b] = { l: c, s: Math.max(was?.s || 0, e), n: Math.min(1e6, (was?.n || 0) + 1), last: e };
         if (on === d.day && e > 0) { k.rounds = Math.min(500, (k.rounds || 0) + 1); if (k.rounds === ROUNDS && k.earn) give(k, k.earn, d.day); }
       }
       else if (t === 'score') { // person, game, score, games won: only the best score is kept
@@ -220,5 +220,5 @@
     }
     d.day = today; return d;
   }
-  return { HOMES, LEARN, LEVELS, TOPS, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
+  return { HOMES, LEARN, TALES, LEVELS, TOPS, ROUNDS, fix, give, plain, ruling, sameRule, adults, adult, clone, diff, apply, rollover, newDoc, mkLook, lookOf, Refused, next };
 });

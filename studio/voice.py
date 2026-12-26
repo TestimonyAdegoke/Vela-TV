@@ -3,14 +3,14 @@
   python studio/voice.py record <part> <parts>   makes the recordings that are missing (run several parts at once)
   python studio/voice.py pack                    joins them into voice/<pack>.bin with the list voice/list.json
 
-The sentences come from lines() in app/lessons.js. The model lives in ~/.cache/kokoro, and the recordings are kept there in clips/, one file for each sentence.
+The sentences come from lines() in app/lessons.js and app/making.js. The model lives in ~/.cache/kokoro, and the recordings are kept there in clips/, one file for each sentence.
 A pack is many small Ogg Opus files one after another; list.json gives pack, start, size and length in milliseconds for each."""
 import sys, os, json, subprocess, hashlib, io
 import numpy as np, soundfile as sf
 HOME = os.path.expanduser('~/.cache/kokoro/'); CLIPS = HOME + 'clips/'; ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOICES = {None: 'bf_emma', 0: 'bf_emma', 1: 'bm_fable'}
 NAMES = dict(zip('abcdefghijklmnopqrstuvwxyz', 'ˈeɪ|bˈiː|sˈiː|dˈiː|ˈiː|ˈɛf|dʒˈiː|ˈeɪtʃ|ˈaɪ|dʒˈeɪ|kˈeɪ|ˈɛl|ˈɛm|ˈɛn|ˈəʊ|pˈiː|kjˈuː|ˈɑː|ˈɛs|tˈiː|jˈuː|vˈiː|dˈʌbəljˌuː|ˈɛks|wˈaɪ|zˈɛd'.split('|')))
-JS = "global.window={};for(const f of ['words','lessons','games'])new Function(require('fs').readFileSync('app/'+f+'.js','utf8'))();const L=window.VelaLessons;console.log(JSON.stringify(L.lines(window.VelaWords,window.VelaGames.LIST).map(l=>[L.norm(l[1]),...l])))"
+JS = "global.window={};for(const f of ['words','lessons','making','games'])new Function(require('fs').readFileSync('app/'+f+'.js','utf8'))();const L=window.VelaLessons;console.log(JSON.stringify(L.lines(window.VelaWords,window.VelaGames.LIST).map(l=>[L.norm(l[1]),...l])))"
 
 def lines(): return json.loads(subprocess.run(['node', '-e', JS], cwd=ROOT, capture_output=True, text=True, encoding='utf-8', check=True).stdout)
 def file(text, ph, v): return CLIPS + hashlib.sha1(f'{VOICES[v]}|{ph or ""}|{text}'.encode()).hexdigest()[:16] + '.flac'
@@ -45,6 +45,7 @@ def pack():
     for k, a in music.clips().items(): add('fx', k, a, .86)
     for k, a in music.tunes().items(): add(k, k, a, .82)
     for p, d in data.items(): open(os.path.join(out, p + '.bin'), 'wb').write(d); print(p, len(index[p]), round(len(d) / 1e6, 2), 'MB', round(sum(x[2] for x in index[p].values()) / 6e4, 1), 'min')
+    old = os.path.join(out, 'list.json'); index.update({p: x for p, x in (json.load(open(old, encoding='utf-8')) if os.path.exists(old) else {}).items() if p == 'bible'})  # made by studio/film/pack.py
     json.dump(index, open(os.path.join(out, 'list.json'), 'w'), separators=(',', ':'))
 
 if __name__ == '__main__': pack() if sys.argv[1] == 'pack' else record(int(sys.argv[2]), int(sys.argv[3]))

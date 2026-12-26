@@ -4,12 +4,14 @@
 !/img
 !/app
 !/voice
+!/film
 !/api
 !/server
 !/package.json
 !/package-lock.json
 !/vercel.json
 /server/data
+/film/tv
 /server/test.js
 /server/local.js
 /server/local-db.js

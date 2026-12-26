@@ -12,3 +12,11 @@ deploy/
 dist/
 /new-*.png
 /new-*.jpg
+
+# Film tools, scenery and frames: large, and made again by studio/film
+studio/film/kit/
+studio/film/out/
+
+# The finished films, made by studio/film/pack.py. Too large for git
+/film/
+__pycache__/

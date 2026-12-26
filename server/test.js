@@ -154,25 +154,42 @@ test('learning earns its minutes once a day, even with no PIN, and a TV cannot g
   const play = (tv, s = 3, on = day, g = 'count') => tv.do(['learn', 'kid1', g, 2, s, on]);
   assert.ok((await play(a)).res.ok); await play(a, 0); await play(a, 3, '2020-01-01'); let k = kid(await a.state()); assert.deepEqual([k.rounds, k.bonus, k.learnt.count.n], [1, 0, 3], 'no stars, or another day, does not count towards today');
   await play(b); await play(b, 1, day, 'clock'); k = kid(await a.state()); assert.deepEqual([k.rounds, k.bonus], [3, 10]); await Promise.all([play(a), play(b), play(a)]); k = kid(await b.state()); assert.deepEqual([k.rounds, k.bonus], [6, 10], 'once a day');
-  for (const op of [['set', 'kid1', 'earn', 20], ['set', 'kid1', 'free', true], ['set', 'kid1', 'games', false]]) assert.equal((await a.do(op)).res.ok, false);
+  assert.ok((await play(a, 3, day, 'noah')).res.ok, 'a Bible story counts as a round'); assert.equal(kid(await a.state()).learnt.noah.s, 3);
+  for (const op of [['set', 'kid1', 'bible', true], ['set', 'kid1', 'bfree', true], ['learn', 'kid1', 'noah', 3, 3, day], ['set', 'kid1', 'earn', 20], ['set', 'kid1', 'free', true], ['set', 'kid1', 'games', false]]) assert.equal((await a.do(op)).res.ok, false);
   for (const op of [['learn', 'kid1', 'quiz', 2, 3, day], ['learn', 'kid1', '__proto__', 2, 3, day], ['learn', 'kid1', 'count', 13, 3, day], ['learn', 'kid1', 'pairs', 6, 3, day], ['learn', 'kid1', 'count', 2, 7, day], ['learn', 'nobody', 'count', 2, 3, day]]) assert.equal((await a.do(op)).res.ok, false, JSON.stringify(op));
   const next = V.rollover(await a.state().then(s => s.doc), V.next(day)); assert.deepEqual([next.kids[0].rounds, next.kids[0].bonus, next.kids[0].learnt.count.n], [0, 0, 7]);
 });
 test('a finished round is worked out as one change, and older records get the new settings', () => {
   const a = V.apply(V.newDoc('2026-01-01'), [['kidadd', KID], ['set', 'kid1', 'earn', 5]]), b = V.clone(a), k = b.kids[0]; k.learnt.spell = { l: 2, s: 3, n: 1, last: 3 }; k.rounds++; k.games = false;
   const d = V.diff(a, b); assert.deepEqual(d.main.map(o => o[0]).sort(), ['learn', 'set']); assert.deepEqual(V.apply(a, d.main), b);
-  const old = V.clone(a); for (const f of ['games', 'free', 'ffree', 'sug', 'earn', 'age', 'rounds', 'learnt']) delete old.kids[0][f]; delete old.best; assert.equal(V.fix(old).kids[0].games, true); assert.equal(old.kids[0].earn, 0); assert.deepEqual(V.diff(V.fix(V.clone(old)), old).main, []);
+  const old = V.clone(a); for (const f of ['games', 'free', 'ffree', 'bible', 'bfree', 'sug', 'earn', 'age', 'rounds', 'learnt']) delete old.kids[0][f]; delete old.best; assert.equal(V.fix(old).kids[0].games, true); assert.deepEqual([old.kids[0].bible, old.kids[0].bfree], [true, false]); assert.equal(old.kids[0].earn, 0); assert.deepEqual(V.diff(V.fix(V.clone(old)), old).main, []);
 });
 
 test('every game has its cover, and the server hands out all the files Play needs', async () => {
-  const w = {}; for (const f of ['words', 'lessons', 'games']) new Function('window', fs.readFileSync(path.join(__dirname, `../app/${f}.js`), 'utf8'))(w); const L = w.VelaGames.LIST, X = w.VelaLessons; assert.equal(new Set(L.map(g => g.id)).size, 24);
+  const w = {}; for (const f of ['words', 'lessons', 'making', 'tales', 'stories', 'games']) new Function('window', fs.readFileSync(path.join(__dirname, `../app/${f}.js`), 'utf8'))(w); const L = w.VelaGames.LIST, X = w.VelaLessons; assert.equal(new Set(L.map(g => g.id)).size, 28);
   for (const g of V.LEARN) { assert.equal(w.VelaGames.max(g), V.LEVELS[g] || 5, g + ' goes as far as the record allows'); assert.ok(w.VelaGames.level(g, 3) <= w.VelaGames.level(g, 12), g + ' starts harder for older children'); }
-  assert.deepEqual(L.filter(g => !['paint', 'talk', 'story'].includes(g.id)).map(g => g.id).sort(), [...V.TOPS].sort(), 'each game with a score can be recorded');
+  assert.deepEqual(L.filter(g => !g.free && !['talk', 'story'].includes(g.id)).map(g => g.id).sort(), [...V.TOPS].sort(), 'each game with a score can be recorded');
   // every sentence the games say has been recorded, and every recording lies inside its pack
   const list = JSON.parse(fs.readFileSync(path.join(__dirname, '../voice/list.json'), 'utf8')), have = new Set(Object.values(list).flatMap(Object.keys)); assert.deepEqual(X.lines(w.VelaWords, L).map(l => X.norm(l[1])).filter(k => !have.has(k)), []);
   for (const p in list) { const b = fs.readFileSync(path.join(__dirname, `../voice/${p}.bin`)); for (const [at, n, ms] of Object.values(list[p])) assert.ok(b.toString('latin1', at, at + 4) === 'OggS' && at + n <= b.length && ms > 60, p); }
-  assert.deepEqual(L.filter(g => g.g === 'learn' && g.id !== 'paint').map(g => g.id).sort(), [...V.LEARN].sort(), 'each learning game can be recorded');
-  for (const [p, t] of [['/app/games.js', 'javascript'], ['/app/lessons.js', 'javascript'], ['/voice/list.json', 'json'], ['/voice/fx.bin', 'octet-stream'], ['/voice/math.bin', 'octet-stream'], ['/img/toysb.webp', 'image/webp'], ['/img/play-bgfield.jpg', 'image/jpeg'], ['/app/words.js', 'javascript'], ['/img/toys.webp', 'image/webp'], ...L.flatMap(g => [[`/img/play-${g.id}.jpg`, 'image/jpeg'], [`/img/play-${g.id}-s.jpg`, 'image/jpeg']])]) { const r = await fetch(URL_ + p); assert.equal(r.status, 200, p); assert.ok(r.headers.get('content-type').includes(t), p); await r.arrayBuffer(); }
+  assert.deepEqual(L.filter(g => g.g === 'learn' && !g.free).map(g => g.id).sort(), [...V.LEARN].sort(), 'each learning game can be recorded');
+  for (const [p, t] of [['/app/games.js', 'javascript'], ['/app/lessons.js', 'javascript'], ['/app/making.js', 'javascript'], ['/voice/making.bin', 'octet-stream'], ['/img/wear-w.webp', 'image/webp'], ['/img/wear-m-suit-w.webp', 'image/webp'], ['/voice/list.json', 'json'], ['/voice/fx.bin', 'octet-stream'], ['/voice/math.bin', 'octet-stream'], ['/img/toysb.webp', 'image/webp'], ['/img/play-bgfield.jpg', 'image/jpeg'], ['/app/words.js', 'javascript'], ['/img/toys.webp', 'image/webp'], ...L.flatMap(g => [[`/img/play-${g.id}.jpg`, 'image/jpeg'], [`/img/play-${g.id}-s.jpg`, 'image/jpeg']])]) { const r = await fetch(URL_ + p); assert.equal(r.status, 200, p); assert.ok(r.headers.get('content-type').includes(t), p); await r.arrayBuffer(); }
+});
+
+test('every Bible story has its words, pictures and recordings, and a film can be asked for in parts', async () => {
+  const w = {}; for (const f of ['words', 'lessons', 'making', 'tales', 'stories', 'games']) new Function('window', fs.readFileSync(path.join(__dirname, `../app/${f}.js`), 'utf8'))(w); const { TALES, lines } = w.VelaStories, G = w.VelaGames;
+  assert.deepEqual(TALES.map(t => t.id), V.TALES); assert.ok(TALES.every(t => G.byId(t.id).g === 'bible' && G.level(t.id, 4) === 1 && G.level(t.id, 9) === V.LEVELS[t.id])); assert.ok(!G.LIST.some(g => V.TALES.includes(g.id)));
+  const list = JSON.parse(fs.readFileSync(path.join(__dirname, '../voice/list.json'), 'utf8')), have = new Set(Object.values(list).flatMap(Object.keys)); assert.deepEqual(lines().map(w.VelaLessons.norm).filter(k => !have.has(k)), []);
+  for (const t of TALES) {
+    assert.ok(t.caps.every((c, i) => c[0] < c[1] && c[1] <= t.len && c[3] && (!i || c[0] >= t.caps[i - 1][1])), t.id + ': captions follow one another'); assert.ok(t.cuts.every((c, i) => i ? c > t.cuts[i - 1] && c < t.len : c === 0));
+    for (const q of t.quiz) assert.ok([1, 2].includes(q[0]) && new Set(q[2]).size === 3, q[1]); assert.ok([1, 2].every(l => t.quiz.filter(q => q[0] === l).length >= 3)); assert.equal(t.lesson.length, 3);
+    for (const f of [`play-${t.id}`, `play-${t.id}-s`, ...[...t.lesson.map(l => l[2]), ...t.quiz.map(q => q[3])].map(s => `tale-${t.id}-${s}`)]) assert.ok(fs.existsSync(path.join(__dirname, `../img/${f}.jpg`)), f);
+  }
+  for (const f of ['tales', 'stories']) assert.equal((await fetch(`${URL_}/app/${f}.js`)).status, 200);
+  const film = path.join(__dirname, '../film/noah.mp4'); if (!fs.existsSync(film)) return; // films are kept out of git
+  const b = fs.readFileSync(film), get = async range => { const r = await fetch(URL_ + '/film/noah.mp4', { headers: range ? { Range: range } : {} }); return [r.status, r.headers.get('content-range'), Buffer.from(await r.arrayBuffer())]; };
+  let r = await get(); assert.ok(r[0] === 200 && r[2].equals(b)); r = await get('bytes=1000-1999'); assert.deepEqual(r.slice(0, 2), [206, `bytes 1000-1999/${b.length}`]); assert.ok(r[2].equals(b.subarray(1000, 2000)));
+  r = await get('bytes=-500'); assert.ok(r[0] === 206 && r[2].equals(b.subarray(-500))); r = await get(`bytes=${b.length - 9}-`); assert.ok(r[2].equals(b.subarray(-9))); assert.equal((await get(`bytes=${b.length}-`))[0], 416);
 });
 
 /* ---------- As Vercel runs it: https, visitor addresses from its network, invitations ---------- */

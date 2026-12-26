@@ -205,9 +205,9 @@ const API = {
 };
 
 /* ---------- Pages and files ---------- */
-const TYPES = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.bin': 'application/octet-stream', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.js': 'text/javascript; charset=utf-8' };
+const TYPES = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.bin': 'application/octet-stream', '.mp4': 'video/mp4', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.js': 'text/javascript; charset=utf-8' };
 // On Vercel these files are served straight from its network, before a request gets here.
-const FILES = new Map([['/app/shared.js', 'app/shared.js'], ['/app/live.js', 'app/live.js'], ['/app/art.js', 'app/art.js'], ['/app/frame.js', 'app/frame.js'], ['/app/games.js', 'app/games.js'], ['/app/words.js', 'app/words.js'], ['/app/lessons.js', 'app/lessons.js'], ...(fs.existsSync(path.join(ROOT, 'voice')) ? fs.readdirSync(path.join(ROOT, 'voice')) : []).filter(f => /^[a-z0-9-]+\.(bin|json)$/.test(f)).map(f => ['/voice/' + f, 'voice/' + f]), ['/sw.js', 'app/sw.js'], ...['icon-180.png', 'icon-192.png', 'icon-512.png', 'badge.png', 'vela.webmanifest'].map(f => ['/app/' + f, 'app/' + f]), ...(HOSTED ? [] : fs.readdirSync(path.join(ROOT, 'img'))).filter(f => /\.(jpg|webp)$/.test(f)).map(f => ['/img/' + f, 'img/' + f])]);
+const FILES = new Map([['/app/shared.js', 'app/shared.js'], ['/app/live.js', 'app/live.js'], ['/app/art.js', 'app/art.js'], ['/app/frame.js', 'app/frame.js'], ['/app/games.js', 'app/games.js'], ['/app/words.js', 'app/words.js'], ['/app/lessons.js', 'app/lessons.js'], ['/app/making.js', 'app/making.js'], ['/app/tales.js', 'app/tales.js'], ['/app/stories.js', 'app/stories.js'], ...(HOSTED || !fs.existsSync(path.join(ROOT, 'film')) ? [] : fs.readdirSync(path.join(ROOT, 'film'))).filter(f => /^[a-z]+\.mp4$/.test(f)).map(f => ['/film/' + f, 'film/' + f]), ...(fs.existsSync(path.join(ROOT, 'voice')) ? fs.readdirSync(path.join(ROOT, 'voice')) : []).filter(f => /^[a-z0-9-]+\.(bin|json)$/.test(f)).map(f => ['/voice/' + f, 'voice/' + f]), ['/sw.js', 'app/sw.js'], ...['icon-180.png', 'icon-192.png', 'icon-512.png', 'badge.png', 'vela.webmanifest'].map(f => ['/app/' + f, 'app/' + f]), ...(HOSTED ? [] : fs.readdirSync(path.join(ROOT, 'img'))).filter(f => /\.(jpg|webp)$/.test(f)).map(f => ['/img/' + f, 'img/' + f])]);
 // What makes the website an app a phone can install. Not for TVs.
 const HEAD = `<title>Vela</title>
 <link rel="manifest" href="/app/vela.webmanifest"><link rel="icon" type="image/png" href="/app/icon-192.png"><link rel="apple-touch-icon" href="/app/icon-180.png">
@@ -220,7 +220,7 @@ function page(res, mode) {
   const phone = mode === 'phone', body = phone ? html.replace(/<title>[^<]*<\/title>\s*<meta name="claude:search"[^>]*>/, HEAD).replace('content="width=device-width,initial-scale=1"', 'content="width=device-width,initial-scale=1,viewport-fit=cover"') : html;
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-    'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob:; connect-src 'self';${phone ? " manifest-src 'self'; worker-src 'self';" : ''} base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+    'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self';${phone ? " manifest-src 'self'; worker-src 'self';" : ''} base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   }); res.end(body);
 }
 const read = (req, max) => new Promise((ok, no) => { let n = 0; const b = []; req.on('data', d => { if ((n += d.length) > max) { no(new Fail(413, 'That is too large.')); req.destroy(); } else b.push(d); }).on('end', () => { try { const v = JSON.parse(Buffer.concat(b).toString() || '{}'); ok(v && typeof v === 'object' ? v : {}); } catch { no(new Fail(400, 'That request was not understood.')); } }).on('error', no); });
@@ -250,7 +250,14 @@ async function handle(req, res) {
       }
       if (p === '/api/health') { await db.one('SELECT 1'); return json({ ok: true }); }
       const f = FILES.get(p); if (!f) throw new Fail(404, 'Not found.');
-      const ext = path.extname(f); res.writeHead(200, { 'Content-Type': TYPES[ext], 'Cache-Control': ext === '.jpg' ? 'public, max-age=86400' : 'no-cache' }); return fs.createReadStream(path.join(ROOT, f)).pipe(res);
+      const ext = path.extname(f);
+      if (ext === '.mp4') { // a player asks for a film in parts, so that it can move about in it
+        const file = path.join(ROOT, f), n = fs.statSync(file).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''), from = m && m[1] ? +m[1] : m && m[2] ? Math.max(0, n - m[2]) : 0, to = m && m[1] && m[2] ? Math.min(n - 1, +m[2]) : n - 1;
+        if (m && (from > to || from >= n)) { res.writeHead(416, { 'Content-Range': `bytes */${n}` }); return res.end(); }
+        res.writeHead(m ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': to - from + 1, 'Cache-Control': 'public, max-age=86400', ...(m && { 'Content-Range': `bytes ${from}-${to}/${n}` }) });
+        if (req.method === 'HEAD') return res.end(); const part = fs.createReadStream(file, { start: from, end: to }); res.on('close', () => part.destroy()); return part.pipe(res);
+      }
+      res.writeHead(200, { 'Content-Type': TYPES[ext], 'Cache-Control': ext === '.jpg' ? 'public, max-age=86400' : 'no-cache' }); return fs.createReadStream(path.join(ROOT, f)).pipe(res);
     }
     const name = p.startsWith('/api/') ? p.slice(5) : ''; if (req.method !== 'POST' || !Object.hasOwn(API, name)) throw new Fail(404, 'Not found.');
     // Only this site's own pages may change anything.

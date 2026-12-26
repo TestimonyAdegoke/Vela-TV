@@ -103,14 +103,17 @@ Parents get a **Watching** page: a history for each child, blocking, and tags an
 
 ## Play: learning and family games
 
-24 games made for a remote control, in `app/games.js`, with their words in `app/words.js` and the lessons (arithmetic, letters, spelling, reading, naming things) in `app/lessons.js`. They run on the TV and need no internet, except Close Up, which shows paintings from the frame's collection.
+28 games made for a remote control, in `app/games.js`, with their words in `app/words.js`, the lessons (arithmetic, letters, spelling, reading, naming things) in `app/lessons.js`, and four more in `app/making.js`. They run on the TV and need no internet, except Close Up, which shows paintings from the frame's collection.
 
-- **Learn:** Count On, Spell It, Perfect Pairs, What Comes Next, Tell the Time, Robot Path, Big World, Odd One Out, Play It Back, Corner Shop, Paint Box. Five levels each (Paint Box has none), which go up after three stars and down after none.
+- **Learn:** Count On, Spell It, Perfect Pairs, What Comes Next, Tell the Time, Robot Path, Big World, Odd One Out, Play It Back, Corner Shop, Spelling Bee, Turn the Pieces. Five levels or more each, which go up after three stars and down after none.
+- **Make and create:** Colouring Book, Dress Up, Paint Box. No levels, no scores, no wrong answers. What a person makes is kept on that TV.
 - **Play together:** Slides and Ladders, Freeze Dance, Know Me Best, Name Five, Story Time, Quiz Night, Act It Out, Four in a Row, Close Up, Table Talk.
 
 Parents choose for each child, under Play: whether games are allowed, whether learning or family games leave screen time alone (both use it at first), and the minutes three finished learning rounds earn, once a day. The server counts the rounds and gives the minutes; a TV only reports a finished round.
 
 **Lessons.** Count On has 12 levels, from counting to five up to missing numbers. A new level is first shown with real things (putting together, taking away, filling a ten, hopping along a number line, tens and ones, equal groups, fair shares, parts of a whole), then the child does it with the remote, then answers. A second mistake, or "Show me", plays the demonstration again with the same numbers. Letter Land, Spell It, Read It and What Is It? have 5, 8, 8 and 6 levels.
+
+**Spelling Bee** says a word and a sentence with it, and shows one dash for each letter. In the first two levels each letter is checked at once; after that the whole word is. **Turn the Pieces** never moves a piece, only turns it; a piece that looks the same every way round, such as plain sky, is never counted as wrong. **Dress Up** has a woman and a man to dress, and 95 things to wear or choose. Each was drawn by itself on its own person, in the same eight steps of a walk, so an outfit is a pile of pictures, joined into one strip while the curtains are closed; on the catwalk the TV only moves that strip.
 
 **Age and level.** A parent sets each child's age under Play. It chooses the level a game starts at, how many choices there are, whether things are read aloud at first, and which games come first. After that each game moves up after three stars and down after none. Without an age, the child's age rating stands in for it.
 
@@ -118,9 +121,32 @@ Parents choose for each child, under Play: whether games are allowed, whether le
 
 **Voices and music.** Nothing is spoken by the TV's own voice unless a recording cannot be loaded. `lines()` in `app/lessons.js` lists every sentence; `studio/voice.py` records them with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (an open voice model, Apache 2.0; British voices), and `studio/music.py` makes the music and effects from plain waves. After changing words, run `python studio/voice.py record 0 1` and then `python studio/voice.py pack`; only new sentences are recorded. A test fails if a sentence has no recording. The names of the family are shown, never spoken.
 
-Pictures: `node studio/play.cjs <folder> [names]` draws them, `python studio/play.py <folder>` packs them into `img/`.
+Pictures: `node studio/play.cjs <folder> [names]` draws them, `python studio/play.py <folder>` packs them into `img/`. `node studio/dress.cjs` draws the catwalk and the covers of three games in `app/making.js`. The people and clothes of Dress Up are made in Blender: in `studio/film`, `bash go.sh wear.py make w` (and `m`) builds each person with all their clothes, `bash go.sh wear.py draw w <folder>` draws them, and `python studio/film/wearpack.py <folder of w> <folder of m>` packs them into `img/` with the cover. `studio/try.html?id=bee&age=6&l=2`, opened through `studio/serve.py`, starts one game by itself.
 
 **Shows on a child's home.** Most apps give no age rating. A child sees listings from children's apps, listings rated for young children, and ones a parent marked as fine. "Also show what has no age rating" (under What they watch, off at first) adds the rest from apps the child may open. Blocked shows, channels and words are never shown. YouTube Kids on TVs was retired: its picks open the same video in YouTube, and are shown only if the child may use YouTube.
+
+## Bible stories: four animated films
+
+The Creation, Noah's Ark, David and Goliath, and The First Christmas. Each is a film of about two minutes with captions, then three lesson pages, a verse to say
+together, questions for the child's age, something to try and something to talk about. They have a row on the home screen and a section under Play.
+God is never shown as a person, only as light and in the words of the story.
+
+Parents choose for each child, under Play: whether Bible stories are shown, and whether they leave screen time alone (they use it at first). A story whose questions are
+answered counts as a round of learning. `learnt` in the record keeps how often each was watched and its stars; `TALES` in `app/shared.js` lists the stories.
+
+TV chips are too weak to draw scenes like these live, so they are drawn on a computer and played as video:
+
+- `app/stories.js` plays a story. `app/tales.js` holds its words, captions, lessons and questions, and is made from `studio/film/stories.json`.
+- `film/tv/*.mp4` (1080p) is packed into the TV app. `film/*.mp4` (720p, smaller) goes to the website. **Films are not in git**: they are too large. A copy
+  of this project without them still works, and says that the film did not start.
+- `studio/film` makes everything: `setup.py` and `fetch.sh` get the tools, `people.py`, `beasts.py` and `props.py` build the cast, `rig.py` moves it, `sets.py` builds places,
+  one file for each story directs its scenes, `say.py` records the voices and `score.py` composes the music and sounds.
+
+To make a film again: `bash studio/film/render.sh noah` draws it (about an hour with an RTX 3070), then `python studio/film/pack.py film noah` joins it and saves its pictures.
+After changing the words: `say.py`, then `python studio/film/pack.py words`.
+
+People are built with MPFB and MakeHuman's CC0 assets, places use CC0 textures and models from Poly Haven, and voices are Kokoro (Apache 2.0). Animals, clothes, music and
+sounds are made here. Verses are from the World English Bible, which is in the public domain; in 1 Samuel 17:47 "the Lord" stands for its "Yahweh".
 
 ## The phone app
 

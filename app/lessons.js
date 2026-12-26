@@ -174,6 +174,7 @@ persuade|to get someone to agree|to follow someone|to copy someone|I will persua
     W.quiz.trim().split('\n').forEach(l => { const [, q, , , , , f] = l.split('|'); add('quiz', q); add('quiz', f); });
     Object.values(W.talk).forEach(t => t.split('|').forEach(x => add('family', x))); W.know.split('\n').forEach(l => add('family', l.split('|')[0])); W.dance.split('|').forEach(x => add('family', x + '.')); Object.values(W.five).forEach(t => t.split('|').forEach(x => add('family', 'Five ' + x + '.'))); W.story.open.split('|').concat(W.story.link.split('|'), 'And in the end…').forEach(x => add('family', x, null, 1));
     ['Everyone else, close your eyes while the answer is chosen.', 'Everyone else, close your eyes. When they are closed, show the card.', 'Freeze!', 'Eyes open! Now everyone guesses.', 'Up the ladder!', 'Down the slide!', 'Name five things. The others count.', 'Act it out. No words and no sounds.', 'Draw it on paper. No letters or numbers.', 'Describe it without saying any word on the card.', 'What should this story be called?', ...[45, 35, 30].map(t => `Name five things in ${t} seconds. The others count.`)].forEach(x => add('family', x));
+    (window.VelaMaking?.lines() || []).forEach(t => add('making', t));
     const seen = new Set; return o.filter(([, t]) => !seen.has(norm(t)) && seen.add(norm(t)));
   }
   const norm = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9%]+/g, ' ').trim();

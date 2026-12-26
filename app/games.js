@@ -1,7 +1,7 @@
-/* Play: fourteen learning games and ten family games, made for a remote control. Everything runs on the TV and needs no internet, except Close Up, which shows
+/* Play: eighteen learning games and ten family games, made for a remote control. Everything runs on the TV and needs no internet, except Close Up, which shows
    paintings from the frame's collection. index.html opens a game with VelaGames.open(element, id, host) and tells it who is playing; a game reports a finished
    round with host.finish(level, stars). Pictures: img/play-*.jpg and img/toys.webp, made by studio/play.js. Words: app/words.js.
-   Lessons in arithmetic, letters, spelling, reading and naming things: app/lessons.js. Voices, music and effects: voice/, recorded by studio/voice.py. */
+   Lessons in arithmetic, letters, spelling, reading and naming things: app/lessons.js. Spelling Bee, Turn the Pieces, Colouring Book and Dress Up: app/making.js. Voices, music and effects: voice/, recorded by studio/voice.py. */
 window.VelaGames = (() => {
   /* ---------- What there is ---------- */
   const LIST = [
@@ -28,10 +28,11 @@ window.VelaGames = (() => {
     ['act', 'Act It Out', 'family', 'Act, draw or describe while the family guesses', '3 to 6 players', '#c9503f', '#3f0d0a'],
     ['four', 'Four in a Row', 'family', 'Drop a disc, line up four', '1 or 2 players', '#d9a441', '#432a05'],
     ['close', 'Close Up', 'family', 'Know a famous painting from a tiny piece', '1 to 6 players', '#5f7466', '#14201a'],
-    ['talk', 'Table Talk', 'family', 'Questions worth talking about', 'Everyone', '#4f9d84', '#062b22']
-  ].map(([id, n, g, d, tag, c, dk]) => ({ id, n, g, d, tag, c, dk })), byId = i => LIST.find(x => x.id === i);
+    ['talk', 'Table Talk', 'family', 'Questions worth talking about', 'Everyone', '#4f9d84', '#062b22'],
+    ...window.VelaMaking.LIST
+  ].map(([id, n, g, d, tag, c, dk]) => ({ id, n, g, d, tag, c, dk, free: ['paint', ...window.VelaMaking.FREE].includes(id) })), BIBLE = window.VelaStories, TALES = (BIBLE?.TALES || []).map(({ id, n, d, tag, c, dk }) => ({ id, n, g: 'bible', d, tag, c, dk })), byId = i => LIST.find(x => x.id === i) || TALES.find(x => x.id === i); // Bible stories: app/stories.js
   /* The ages each game suits, one for each level it can start at. */
-  const LES = window.VelaLessons, AGES = { ...LES.AGES, pairs: [3, 5, 7, 9, 12], next: [4, 5, 7, 9, 11], clock: [5, 6, 7, 8, 10], robot: [5, 6, 8, 9, 11], world: [4, 6, 8, 10, 13], odd: [3, 5, 7, 9, 11], echo: [4, 5, 7, 9, 12], shop: [5, 6, 7, 8, 9], paint: [3, 9], climb: [3, 12], dance: [3, 14], talk: [4, 17], story: [4, 12], four: [6, 17], act: [6, 17], know: [6, 17], five: [6, 17], quiz: [6, 17], close: [7, 17] };
+  const LES = window.VelaLessons, MADE = window.VelaMaking, AGES = { ...LES.AGES, ...MADE.AGES, pairs: [3, 5, 7, 9, 12], next: [4, 5, 7, 9, 11], clock: [5, 6, 7, 8, 10], robot: [5, 6, 8, 9, 11], world: [4, 6, 8, 10, 13], odd: [3, 5, 7, 9, 11], echo: [4, 5, 7, 9, 12], shop: [5, 6, 7, 8, 9], paint: [3, 9], climb: [3, 12], dance: [3, 14], talk: [4, 17], story: [4, 12], four: [6, 17], act: [6, 17], know: [6, 17], five: [6, 17], quiz: [6, 17], close: [7, 17], ...Object.fromEntries(TALES.map(t => [t.id, [3, 7]])) };
   const max = g => LES.NAMES[g]?.length || 5, level = (g, age) => clamp(AGES[g].filter(a => a <= (age > 17 ? 7 : age)).length, 1, max(g)), far = (g, age) => { const a = AGES[g], lo = a[0], hi = a.at(-1) + 2; return -(age < lo ? (lo - age) * 3 : age > hi ? age - hi : 0); };
   const skill = (g, l) => LES.NAMES[g]?.[l - 1] || SKILL[l];
   const TOYS = LES.WORDS, FIRST = 'sun egg cup hat key bee car bus star fish ball moon boat tree cake drum duck apple house heart snail flower rocket mushroom balloon umbrella snowman candle robot gem'.split(' ');
@@ -94,6 +95,8 @@ window.VelaGames = (() => {
 .gm .crop{width:37rem;height:20.8rem;border-radius:1.4rem;overflow:hidden;background:#0004;position:relative;box-shadow:0 1.4rem 3rem #0006}.gm .crop img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .9s var(--e)}
 .gm .ths{display:grid;grid-template-columns:repeat(4,13rem);gap:1.1rem}.gm .th{border-radius:1rem;overflow:hidden;aspect-ratio:4/3;background:#0004;transition:transform .18s var(--e)}.gm .th img{width:100%;height:100%;object-fit:cover;display:block}.gm .th:focus{transform:scale(1.08);box-shadow:0 0 0 .22rem var(--k),0 0 0 .5rem #fff}.gm .th.n{opacity:.28}.gm .th.y{box-shadow:0 0 0 .4rem #35b46d}
 ${LES.css}
+${MADE.css}
+${BIBLE?.css || ''}
 .gm .pic{background:center/cover}.gm .pts{display:flex;align-items:center;gap:.5rem}.gm .pts svg{width:1.2rem;height:1.2rem;color:#ff9d1e}.gm .pts b{min-width:2ch;text-align:right}.gm .pts em{font-style:normal;opacity:.75;font-size:.95rem}.gm .gtop>.av{width:2.6rem;height:2.6rem}
 .gm .plus{position:absolute;right:12rem;top:4.6rem;font:750 2rem/1 Outfit,sans-serif;color:#ff8a00;pointer-events:none;z-index:4}.gm .cf{position:absolute;left:50%;top:40%;width:3rem;pointer-events:none;z-index:4}
 .gm .an.big .o{min-width:15rem;min-height:13rem}.gm .an.grd{display:grid;grid-template-columns:repeat(4,auto);gap:1.1rem}.gm .an.grd .o{min-height:9.5rem;min-width:12rem;padding:.6rem}.gm .an.grd .o .ty{width:8rem}
@@ -129,7 +132,7 @@ ${LES.css}
     const $ = q => root.querySelector(q), all = q => [...root.querySelectorAll(q)], wait = (ms, f) => timers.push(setTimeout(() => { if (on) f(); }, ms)), still = () => { page_++; timers.forEach(clearTimeout); timers = []; }, quiet = () => { still(); clearInterval(every); busy = 0; arrows = null; };
     /* A game may take the arrows for itself while it waits for them. */
     const keys = e => { const k = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' }[e.key]; if (!k || !arrows) return; e.preventDefault(); e.stopImmediatePropagation(); H.awake(); if (!e.repeat) arrows(k); }; window.addEventListener('keydown', keys, true);
-    const scenery = { count: 'field', abc: 'room', spell: 'room', read: 'room', things: 'field', pairs: 'sea', next: 'field', clock: 'room', robot: 'night', world: 'sea', odd: 'field', echo: 'night', shop: 'room' }[id], dark = scenery === 'night';
+    const scenery = { count: 'field', abc: 'room', spell: 'room', read: 'room', things: 'field', pairs: 'sea', next: 'field', clock: 'room', robot: 'night', world: 'sea', odd: 'field', echo: 'night', shop: 'room', bee: 'room', turn: 'sea', colour: 'room', dress: 'room' }[id], dark = scenery === 'night';
     /* Sound effects, music and the voice. The music steps back while the voice speaks. */
     for (const p of ['toys.webp', 'toysb.webp', scenery && `play-bg${scenery}.jpg`]) if (p) { const m = new Image; m.src = '/img/' + p; m.decode().catch(() => { }); } // on the first page, so nothing appears late in a question
     const ready = {}; for (const k of ['tap', 'tick', 'yes', 'no', 'good', 'win', 'record', 'whoosh', 'boing', 'drop', 'pop', 'flip', 'coin', 'end', 'up', 'down', 'spark', ...range(10).map(i => 'n' + i)]) clip('#' + k).then(b => ready[k] = b);
@@ -156,19 +159,19 @@ ${LES.css}
     const bt = (g, l, c = '', x = '') => `<button class="bt ${c}" data-g="${esc(g)}" ${x}>${l}</button>`, fld = scenery ? `<div class="fld pic" style="background-image:url(/img/play-bg${scenery}.jpg)"></div>` : '<div class="fld"></div>', guide = () => learn && H.age < 9 ? `<span class="gd">${toy('dog', 'm')}</span>` : '';
     const sounds = () => bt('snd', ic(H.set().snd ? 'sound' : 'mute'), 'rd', `aria-label="Sound ${H.set().snd ? 'on' : 'off'}"`) + bt('mus', ic('mus') + `<span>Music: ${H.set().mus ? 'on' : 'off'}</span>`) + bt('say', ic('say') + `<span>Voice: ${H.set().say ? 'on' : 'off'}</span>`);
     const ear = () => bt('again', ic('say'), 'rd', 'aria-label="Hear it again"'), hof = () => { const l = H.tops(id).slice(0, 3); return l.length ? `<div class="hof"><h3>Family records</h3>${l.map(p => `<p>${p.av}<span>${esc(p.n)}</span><b>${p.s ? p.s : p.w + (p.w === 1 ? ' win' : ' wins')}</b></p>`).join('')}</div>` : ''; };
-    const top = (mid = '', right = '') => `<div class="gtop">${learn ? H.me.av : ''}<b>${learn ? esc(H.me.n) : G.n}</b>${mid}<span class="sp"></span>${right}${learn && id !== 'paint' ? `<span class="pl pts" aria-label="Score">${ic('star', 1)}<b data-pts>${pts}</b><em data-row>${streak > 2 ? streak + ' in a row' : ''}</em></span>` : ''}${H.left()}</div>`;
+    const top = (mid = '', right = '') => `<div class="gtop">${learn ? H.me.av : ''}<b>${learn ? esc(H.me.n) : G.n}</b>${mid}<span class="sp"></span>${right}${learn && !G.free ? `<span class="pl pts" aria-label="Score">${ic('star', 1)}<b data-pts>${pts}</b><em data-row>${streak > 2 ? streak + ' in a row' : ''}</em></span>` : ''}${H.left()}</div>`;
     const dots = (n, at, res) => `<div class="dts" aria-label="Question ${at + 1} of ${n}">${range(n).map(i => `<i class="${i === at ? 'c' : res[i] === undefined ? '' : res[i] ? 'y' : 'n'}"></i>`).join('')}</div>`;
     const wins = p => p.n === 'Parents' ? 'win' : 'wins', face = p => p.av || `<span class="av gu">${esc(/^Guest \d/.test(p.n) ? p.n.slice(6) : p.n[0])}</span>`;
 
     /* First page of a learning game */
     function start() {
       playing = 0; leave = null; const r = H.record(id);
-      set(`<div class="cov" style="background-image:url(/img/play-${id}.jpg)"></div><div class="int"><h1>${G.n}</h1><p>${G.d}.</p>${id === 'paint' ? '' : `<div class="me_">${H.me.av}<span>${esc(H.me.n)} is playing${H.tops(id).find(p => p.id === H.me.id)?.s ? `. Best score: ${H.tops(id).find(p => p.id === H.me.id).s}` : ''}</span></div>`}${id === 'paint' ? '' : `<div class="lv">${bt('lv|-1', '−', 'rd', `aria-label="Easier" ${L < 2 ? 'disabled' : ''}`)}<div><div class="lvs">${range(MAX).map(i => `<i style="width:${12 / MAX}rem" class="${i < L ? 'on' : ''}"></i>`).join('')}</div><h3 style="margin-top:.5rem">Level ${L}: ${skill(id, L)}</h3></div>${bt('lv|1', '+', 'rd', `aria-label="Harder" ${L >= MAX ? 'disabled' : ''}`)}</div>`}${id === 'paint' ? '' : H.goal() ? `<h3>${H.goal()}</h3>` : r.n ? `<h3>Played ${r.n} ${r.n === 1 ? 'time' : 'times'}</h3>` : ''}<div class="rw_">${bt('go', 'Start', 'go', 'data-f')}${id === 'count' ? bt('how', ic('eye') + 'Show me how') : ''}${sounds()}</div></div>${hof()}`,
+      set(`<div class="cov" style="background-image:url(/img/play-${id}.jpg)"></div><div class="int"><h1>${G.n}</h1><p>${G.d}.</p>${G.free ? '' : `<div class="me_">${H.me.av}<span>${esc(H.me.n)} is playing${H.tops(id).find(p => p.id === H.me.id)?.s ? `. Best score: ${H.tops(id).find(p => p.id === H.me.id).s}` : ''}</span></div>`}${G.free ? '' : `<div class="lv">${bt('lv|-1', '−', 'rd', `aria-label="Easier" ${L < 2 ? 'disabled' : ''}`)}<div><div class="lvs">${range(MAX).map(i => `<i style="width:${12 / MAX}rem" class="${i < L ? 'on' : ''}"></i>`).join('')}</div><h3 style="margin-top:.5rem">Level ${L}: ${skill(id, L)}</h3></div>${bt('lv|1', '+', 'rd', `aria-label="Harder" ${L >= MAX ? 'disabled' : ''}`)}</div>`}${G.free ? '' : H.goal() ? `<h3>${H.goal()}</h3>` : r.n ? `<h3>Played ${r.n} ${r.n === 1 ? 'time' : 'times'}</h3>` : ''}<div class="rw_">${bt('go', 'Start', 'go', 'data-f')}${id === 'count' ? bt('how', ic('eye') + 'Show me how') : ''}${sounds()}</div></div>${hof()}`,
         { go: play, how() { again_ = 1; play(); }, lv(d) { L = clamp(L + +d, 1, MAX); start(); const b = $(`[data-g="lv|${d}"]`); if (b && !b.disabled) b.focus(); }, ...toggles(start) });
       hushTune(); say(G.n + '.');
     }
     let again_ = 0; const toggles = again => ({ mus() { H.set({ mus: H.set().mus ? 0 : 1 }); again(); $('[data-g=mus]')?.focus(); }, snd() { H.set({ snd: H.set().snd ? 0 : 1 }); again(); $('[data-g=snd]')?.focus(); snd('yes'); }, say() { H.set({ say: H.set().say ? 0 : 1 }); again(); $('[data-g=say]')?.focus(); } });
-    const play = () => { playing = 1; leave = start; pts = streak = 0; if (id !== 'echo') tune({ night: 'tune-night', sea: 'tune-calm', room: 'tune-calm' }[scenery] || 'tune-day'); LES.play[id] ? LES.play[id](kit()) : ({ clock: ask, next: ask, world: ask, odd: ask, pairs, robot, echo, shop, paint })[id](); };
+    const play = () => { playing = 1; leave = start; pts = streak = 0; if (id !== 'echo') tune({ night: 'tune-night', sea: 'tune-calm', room: 'tune-calm' }[scenery] || 'tune-day'); LES.play[id] || MADE.play[id] ? (LES.play[id] || MADE.play[id])(kit()) : ({ clock: ask, next: ask, world: ask, odd: ask, pairs, robot, echo, shop, paint })[id](); };
 
     /* End of a learning round */
     function finish(right, of, line) {
@@ -188,10 +191,10 @@ ${LES.css}
         again() { hear(q.say || q.h || 'What is the answer?'); },
         ans(j, b) {
           const good = o[j] === q.a;
-          if (!good) { miss++; b.classList.add('n'); b.disabled = true; snd('no'); if (miss < 2 && o.length > 2) { put('.fx', 'Not that one. Try again.'); say('Not that one. Try again.'); all('.o:not([disabled])')[0]?.focus(); return; } streak = 0; }
+          if (!good) { miss++; b.classList.add('n'); b.disabled = true; snd('no'); if (miss < 2 && o.length > 2) { const w = q.no || 'Not that one. Try again.'; put('.fx', w); say(w); all('.o:not([disabled])')[0]?.focus(); return; } streak = 0; }
           else { b.classList.add('y'); snd('yes'); award(miss ? 4 : 10, !miss); if (!miss) cheer(5); }
           busy = 1; q.res[q.at] = good && !miss; if (!good) { const y = all('.o')[o.indexOf(q.a)]; y.classList.add('y'); y.focus(); }
-          const word = good ? pick(CHEER) : 'Now you know.'; put('.fx', esc(F || word)); const on_ = H.set().say, v = F || q.did || word;
+          const word = good ? q.good || pick(CHEER) : 'Now you know.'; put('.fx', esc(F || word)); const on_ = H.set().say, v = F || q.did || word;
           run(async () => { await sleep(260); await talk(v, on_ ? 500 : F ? 1000 + F.length * 48 : good ? 650 : 1600); await sleep(on_ ? 350 : 50); q.next(); });
         }
       }); say(q.say || q.h);
@@ -205,7 +208,7 @@ ${LES.css}
     const kit = () => {
       let ans = null; const lit = i => { const e = all('.eqn i')[i]; if (!e) return; e.classList.add('on'); if (i === 4 && e.classList.contains('q') && ans !== null) e.textContent = ans; }, fill = v => { const e = $('.eqn .q'); if (e) e.textContent = v; };
       const page = (h, a) => set(`${fld}${h}${guide()}`, a, '[data-f]'), focus = g => all('[data-g]').find(b => b.dataset.g === g)?.focus();
-      const c = { H, L, U, young, age: H.age, rnd, pick, mix, between, choices, near, some, range, toy, fx, talk, hear, say, hush, sleep, run, lit, fill, bt, ic, ear, top, dots, page, focus, $, all, cheer, finish, award, quiz: quiz_, arrows: f => { arrows = f; }, lock: () => { busy = 1; }, note: m => put('.fx', esc(m)), length: t => BOX.map?.get(norm(t))?.[3] || 0 };
+      const c = { H, L, U, young, age: H.age, rnd, pick, mix, between, choices, near, some, range, toy, fx, talk, hear, say, hush, sleep, run, lit, fill, bt, ic, ear, top, dots, page, focus, $, all, cheer, finish, award, quiz: quiz_, arrows: f => { arrows = f; }, lock: () => { busy = 1; }, free: () => { busy = 0; }, live: p => p === undefined ? page_ : on && p === page_, leave: f => { leave = f || start; }, after_: wait, tune, put, esc, note: m => put('.fx', esc(m)), length: t => BOX.map?.get(norm(t))?.[3] || 0 };
       /* An empty stage with a sum under it. */
       c.scene = (title, sum, buttons, a, x = {}) => { page(`${top(x.mid || '', x.right || '')}<div class="les"><h2 ${title ? '' : 'data-cap'}>${title || ''}</h2>${x.flat ? '' : '<div class="stg"></div>'}${sum ? LES.eqn(...sum) : ''}<div class="fx" role="status"></div><div class="an ${x.k || ''}" style="align-items:center;min-height:3.6rem">${buttons}</div></div>`, a); return x.flat ? null : LES.stage(c, $('.stg')); };
       /* Watch, do, answer. The demonstration comes first the first time a level is played, and again whenever a question goes wrong twice or the child asks. */
@@ -515,13 +518,14 @@ ${LES.css}
 
     const family = () => ({ quiz, act, four, close, talk: table, climb, dance, know, five, story })[id]();
 
-    G.g === 'learn' ? start() : family();
+    let ended = null; const tale = () => BIBLE.open(kit(), id, { set, playing: n => { playing = n; }, leave: f => { leave = f; }, stop: f => { ended = f; } });
+    G.g === 'learn' ? start() : G.g === 'bible' ? tale() : family();
     return {
-      id, learn: G.g === 'learn', playing: () => !!playing,
+      id, kind: G.g, playing: () => !!playing,
       /* Back: from a game to its first page, and from there out. */
       back() { if (!leave) return false; const f = leave; leave = null; hush(); hushTune(); f(); return true; },
-      stop() { on = 0; quiet(); hush(); hushTune(); BOX.packs = {}; for (const k of [...BOX.bufs.keys()]) if (k[0] !== '#' || k.startsWith('#tune')) BOX.bufs.delete(k); root.removeEventListener('click', click); window.removeEventListener('keydown', keys, true); el.innerHTML = ''; }
+      stop() { on = 0; ended?.(); quiet(); hush(); hushTune(); BOX.packs = {}; for (const k of [...BOX.bufs.keys()]) if (k[0] !== '#' || k.startsWith('#tune')) BOX.bufs.delete(k); root.removeEventListener('click', click); window.removeEventListener('keydown', keys, true); el.innerHTML = ''; }
     };
   }
-  return { LIST, byId, SKILL, TOYS, open, level, max, skill, far };
+  return { LIST, TALES, byId, SKILL, TOYS, open, level, max, skill, far };
 })();
