@@ -527,5 +527,5 @@ ${BIBLE?.css || ''}
       stop() { on = 0; ended?.(); quiet(); hush(); hushTune(); BOX.packs = {}; for (const k of [...BOX.bufs.keys()]) if (k[0] !== '#' || k.startsWith('#tune')) BOX.bufs.delete(k); root.removeEventListener('click', click); window.removeEventListener('keydown', keys, true); el.innerHTML = ''; }
     };
   }
-  return { LIST, TALES, byId, SKILL, TOYS, open, level, max, skill, far };
+  return { LIST, TALES, byId, SKILL, TOYS, open, level, max, skill, far, from: g => AGES[g][0] };
 })();

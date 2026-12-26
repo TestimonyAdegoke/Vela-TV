@@ -41,8 +41,8 @@
   const LEARN = ['count', 'abc', 'spell', 'read', 'things', 'pairs', 'next', 'clock', 'robot', 'world', 'odd', 'echo', 'shop', 'bee', 'turn'], TALES = ['creation', 'noah', 'david', 'christmas'], ROUNDS = 3; // the learning games in app/games.js, and the Bible stories in app/tales.js
   const LEVELS = { count: 12, spell: 8, read: 8, things: 6, ...Object.fromEntries(TALES.map(t => [t, 2])) }, TOPS = [...LEARN, 'climb', 'dance', 'know', 'five', 'quiz', 'act', 'four', 'close']; // how far each game goes (others to 5), and the games that keep scores
   const PKG = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,12}$/, pkg = x => typeof x === 'string' && x.length <= 120 && PKG.test(x) ? x : bad();
-  // off, blocked and ok belong to the sample catalogue; apps holds the real Android apps this child may open.
-  const LISTS = ['off', 'blocked', 'ok', 'apps'];
+  // off, blocked and ok belong to the sample catalogue; apps holds the real Android apps this child may open; nogames the games and Bible stories a parent turned off, so a new game is on until then.
+  const LISTS = ['off', 'blocked', 'ok', 'apps', 'nogames'];
   const listItem = (l, x) => l === 'off' ? text(x, 20) : l === 'apps' ? pkg(x) : id(x);
   // The family's name and how the photo frame behaves, the same on every TV. "frame" lists the photos; the pictures themselves are kept by the server.
   const HOME = { fam: '', on: 1, after: 5, every: 20, style: 'Full', clock: 1, name: 1, hours: 4, trans: 'Dissolve', pace: 'Smooth', motion: 'In', show: 'Photos', art: 'light,land,sea,bloom', frame: 'Walnut', mat: 'Ivory', wall: 'Plaster', label: 1, hist: 1 }, FLAG = x => x ? 1 : 0;
@@ -51,7 +51,7 @@
     show: x => one(x, ['Photos', 'Art', 'Both']), art: x => typeof x === 'string' && x.length <= 200 && /^([a-z]{1,12}(,[a-z]{1,12})*)?$/.test(x) ? x : bad(), label: FLAG, hist: FLAG,
     frame: x => typeof x === 'string' && WORD.test(x) ? x : bad(), mat: x => typeof x === 'string' && WORD.test(x) ? x : bad(), wall: x => typeof x === 'string' && WORD.test(x) ? x : bad() };
   const WORK = /^[\w.-]{1,24}$/; // a work in app/art.js, by its museum number
-  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.best ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) { k.apps ??= []; for (const [f, x] of Object.entries(NEWKID())) k[f] ??= x; } return d; }; // records made before real apps existed
+  const fix = d => { d.home = { ...HOME, ...d.home }; d.frame ??= []; d.picks ??= []; d.tvapps ??= {}; d.best ??= {}; d.parents ??= []; d.rules ??= []; for (const k of d.kids) { k.apps ??= []; k.nogames ??= []; for (const [f, x] of Object.entries(NEWKID())) k[f] ??= x; } return d; }; // records made before real apps existed
 
   /* What parents have blocked, or marked as always fine: one video or show, everything from one channel, or titles with a word in them. "who" is one
      child, or '' for all. The most exact rule wins: a video before its channel, a channel before a word, one child's own before everybody's. So one good
@@ -76,7 +76,7 @@
       let o = get(a, k.id);
       if (!o) {
         main.push(['kidadd', { id: k.id, n: k.n, a: k.a, max: k.max, wk: k.wk, we: k.we, bed: k.bed, look: lookOf(k.look) }]);
-        o = Object.assign(clone(k), { off: [], blocked: [], ok: [], apps: [], tasks: [], used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, ...NEWKID() });
+        o = Object.assign(clone(k), { off: [], blocked: [], ok: [], apps: [], nogames: [], tasks: [], used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, ...NEWKID() });
       }
       for (const f in FIELDS) { const [x, y] = FLAGS.includes(f) ? [!!o[f], !!k[f]] : [o[f], k[f]]; if (x !== y) main.push(['set', k.id, f, y]); }
       if (k.bonus !== o.bonus) main.push(['bonus', k.id, k.bonus - o.bonus]);
@@ -175,7 +175,7 @@
         id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict();
         if (d.kids.length >= (ctx.maxKids ?? 1e3)) no('limit', `Your plan covers ${ctx.maxKids} children.`);
         const k = { id: a.id }; for (const f of ['n', 'a', 'max', 'wk', 'we', 'bed']) k[f] = FIELDS[f](a[f]);
-        d.kids.push(Object.assign(k, { used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, ...NEWKID(), off: [], blocked: [], ok: [], apps: [], tasks: [], hist: [0, 0, 0, 0, 0, 0], look: checkLook(a.look) }));
+        d.kids.push(Object.assign(k, { used: 0, bonus: 0, ext: 0, paused: false, show: false, cast: true, canLook: true, ...NEWKID(), off: [], blocked: [], ok: [], apps: [], nogames: [], tasks: [], hist: [0, 0, 0, 0, 0, 0], look: checkLook(a.look) }));
       }
       else if (t === 'padd') {
         id(a?.id); if (adult(d, a.id) || d.kids.some(k => k.id === a.id)) conflict(); d.parents ??= [];

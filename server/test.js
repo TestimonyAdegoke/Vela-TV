@@ -165,6 +165,15 @@ test('a finished round is worked out as one change, and older records get the ne
   const old = V.clone(a); for (const f of ['games', 'free', 'ffree', 'bible', 'bfree', 'sug', 'earn', 'age', 'rounds', 'learnt']) delete old.kids[0][f]; delete old.best; assert.equal(V.fix(old).kids[0].games, true); assert.deepEqual([old.kids[0].bible, old.kids[0].bfree], [true, false]); assert.equal(old.kids[0].earn, 0); assert.deepEqual(V.diff(V.fix(V.clone(old)), old).main, []);
 });
 
+test('a parent chooses which games one child may play, and a child cannot change it', async () => {
+  const { phone, a, b } = await home(); await phone.do(['kidadd', { ...KID, id: 'kid2', n: 'Bola' }]); const before = await a.mark();
+  assert.ok((await phone.do(['add', 'kid1', 'nogames', 'climb'], ['add', 'kid1', 'nogames', 'noah'])).res.ok); assert.notEqual(await a.mark(), before, 'TVs hear about it');
+  for (const tv of [a, b]) assert.deepEqual((await tv.state()).doc.kids.map(k => k.nogames), [['climb', 'noah'], []]);
+  for (const op of [['del', 'kid1', 'nogames', 'climb'], ['add', 'kid2', 'nogames', 'climb']]) assert.equal((await a.do(op)).res.code, 'locked');
+  for (const x of ['', '../x', 5, null]) assert.equal((await phone.do(['add', 'kid1', 'nogames', x])).res.ok, false);
+  await phone.do(['del', 'kid1', 'nogames', 'climb']); assert.deepEqual(kid(await a.state()).nogames, ['noah']);
+  const d = V.apply(V.newDoc('2026-01-01'), [['kidadd', KID]]), e = V.clone(d); e.kids[0].nogames = ['quiz']; assert.deepEqual(V.apply(d, V.diff(d, e).main), e); delete d.kids[0].nogames; assert.deepEqual(V.fix(d).kids[0].nogames, [], 'an older record has every game on');
+});
 test('every game has its cover, and the server hands out all the files Play needs', async () => {
   const w = {}; for (const f of ['words', 'lessons', 'making', 'tales', 'stories', 'games']) new Function('window', fs.readFileSync(path.join(__dirname, `../app/${f}.js`), 'utf8'))(w); const L = w.VelaGames.LIST, X = w.VelaLessons; assert.equal(new Set(L.map(g => g.id)).size, 28);
   for (const g of V.LEARN) { assert.equal(w.VelaGames.max(g), V.LEVELS[g] || 5, g + ' goes as far as the record allows'); assert.ok(w.VelaGames.level(g, 3) <= w.VelaGames.level(g, 12), g + ' starts harder for older children'); }
