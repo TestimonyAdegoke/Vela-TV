@@ -106,8 +106,12 @@ def valley(s):
 def gol(s,pos,face,h,**k):
     g=s.person('goliath',pos,face,ground=h,scale=G,**k); helmet(g,'#a8743a','#1f1a20',1.10); plate(g,'#a06a34',1.42); spear(g,'R',1.05,1.0,.026); shield(g,'L',.36,'#3a2a34'); g.pose(0,'staff',lh=(.34,-.26,1.02),lgrip=1.,frown=.9,smile=0.); return g
 def giant(s):
-    h=field(s); g=gol(s,(0,0),0,h); g.walk([(0,26),(0,20),(0,14.5)],0,5.6); s.says(g,1); g.look(0,(0,0,2)); a=s.at(1); g.pose(a-.4,'staff',lh=(.34,-.26,1.02),frown=.9,smile=0.); g.pose(a+.3,'staff',lh=(.62,-.20,1.35),frown=1.,smile=0.,spine=(-8.,0.,0.)); g.pose(a+2.2,'staff',lh=(.42,-.40,1.15),frown=1.,spine=(6.,0.,0.),smile=0.); g.pose(a+3.8,'staff',lh=(.34,-.26,1.02),frown=1.,smile=.3)
-    k=lamp('AREA',(3,7.5,4),180,'#ffe4c4',3,look=(0,14,2.4)); camera(cuts((0,a-.15,[((-2.6,8.4,.75),(.1,18,2.2),30),((-2.0,9.0,.6),(.1,16,2.3),30)]),(a-.15,s.T,[((-1.25,11.3,1.75),(.05,14.5,2.62),36),((-1.0,11.6,1.8),(.05,14.5,2.68),38)])),s.n,fstop=4,focus=head(g,2.4)); s.grade(fog=('#d6dce0',20,160,.55),bloom=.2,exposure=-.05)
+    h=field(s); g=gol(s,(0,0),0,h); pl=[q[0] for q in g.items if q[0].name.startswith('plate')][0]
+    for q in [pl,*pl.children]:                                         # wider at the front, so his belt stays under it while he shouts
+        if q.location.length<.01: ell(q,1.08,1.26)
+        else: q.location.x*=1.08; q.location.y*=1.26
+    g.walk([(0,26),(0,20),(0,14.5)],0,5.6); s.says(g,1); g.look(0,(0,0,2)); a=s.at(1); g.pose(a-.4,'staff',lh=(.34,-.26,1.02),frown=.9,smile=0.); g.pose(a+.3,'staff',lh=(.62,-.20,1.35),grip=1.,frown=1.,smile=0.,spine=(-5.,0.,0.)); g.pose(a+2.2,'staff',lh=(.46,-.34,1.10),grip=1.,frown=1.,spine=(-2.,0.,0.),smile=0.); g.pose(a+3.8,'staff',lh=(.36,-.26,1.02),grip=1.,frown=1.,spine=(-2.,0.,0.),smile=.3)
+    k=lamp('AREA',(3,7.5,4),180,'#ffe4c4',3,look=(0,14,2.4)); camera(cuts((0,a-.15,[((-2.6,8.4,.75),(.1,18,2.2),30),((-2.0,9.0,.6),(.1,16,2.3),30)]),(a-.15,s.T,[((-1.35,10.6,1.75),(.05,14.5,2.72),36),((-1.1,10.9,1.8),(.05,14.5,2.78),38)])),s.n,fstop=4,focus=head(g,2.4)); s.grade(fog=('#d6dce0',20,160,.55),bloom=.2,exposure=-.05)
 def afraid(s):
     h=field(s,GOLD,(-.6,.35,.32),sc='#ffc48c',se=4.4,cc='#ffd0a8'); lamp('AREA',(-3,8,5),420,'#ffe0c8',5,look=(0,1,3)); crowd(rank(-15,15,-4.4,h,14,math.pi,6,1),('#8f4a34','#c2a878','#5f86a0'),4); G_=[]
     for i,(nm,x,f) in enumerate((('soldier',-1.9,160),('soldier2',-.75,186),('soldier',.45,172),('soldier2',1.65,200))):
@@ -118,7 +122,7 @@ def afraid(s):
 def go(s):
     h=field(s,GOLD,(-.6,.35,.32),sc='#ffc48c',se=4.4,cc='#ffd0a8'); lamp('AREA',(1.6,-3.2,h(0,0)+2.6),110,'#ffe6d0',2,look=(0,0,h(0,0)+1.2)); d=s.person('david',(0,0),10,ground=h); s.says(d,0); d.look(0,(-1.2,-2.6,h(0,0)+1.5)); d.pose(0,'stand',lh=(.24,-.05,.80),smile=.2,brow=.3); d.pose(s.at(0,.35),'stand',rh=(-.05,-.22,1.10),smile=.5,brow=.4); d.look(s.at(0,.5),(-1.5,-3,h(0,0)+3.0),.6)
     for i,(nm,x) in enumerate((('soldier',-1.35),('soldier2',1.35))): g=guard(s,nm,(x,1.2),(-1 if i==0 else 1)*-28,h); g.look(0,head(d,1.3)); g.pose(0,'staff',wide=.8,brow=.8,open=.25,smile=0.)
-    z=h(0,0); camera([(0,(-.7,-2.6,z+1.25),(.05,.2,z+1.12),38),(s.T,(-.45,-1.75,z+1.28),(.03,.1,z+1.20),44)],s.n,fstop=2.4,focus=head(d,1.2)); s.grade(fog=('#e8b890',20,150,.55),bloom=.35,exposure=.05)
+    z=h(0,0); camera([(0,(-.55,-1.95,max(z+1.42,h(-.55,-1.95)+.55)),(.05,.2,z+1.14),36),(s.T,(-.45,-1.75,z+1.28),(.03,.1,z+1.20),44)],s.n,fstop=2.4,focus=head(d,1.2)); s.grade(fog=('#e8b890',20,150,.55),bloom=.35,exposure=.05)
 def camp(s):
     box(14,14,.2,(0,0,-.1),pbr('aerial_sand',4,'#d8b88c'),bev=0); sky(DAY); c=S.Pp.cloth_mat('wall','#c98a4a','#8f3e2d',scale=3,stripes=1.3)
     v=[];f=[]
@@ -149,12 +153,18 @@ def armour(s):
             for fr,v in((1,False),(f,False),(f+1,True)): o.hide_render=v; o.keyframe_insert('hide_render',frame=fr)
             [rec(c) for c in o.children]
         [rec(o) for o in(hm,pl,sw)]
-    fl=[]; f0=lathe([(.17,0),(.18,.02),(.17,.09),(.10,.16),(0,.19)],BRZ('#c08a40')); f0.location=(.62,-.35,.02); f1=lathe([(.26,0),(.28,.12),(.24,.30),(.14,.36)],BRZ('#b07a3c')); f1.location=(-.72,-.2,.02); f1.rotation_euler=(.0,1.45,.4); f1.location.z=.25
+    def lay(o,loc,rot):                                             # the same armour again, set down on the rug
+        def cp(q,p):
+            c=q.copy(); c.animation_data_clear(); link(c); c.parent=p; [cp(x,c) for x in q.children]; return c
+        c=cp(o,None); c.constraints.clear(); c.matrix_basis=Matrix.LocRotScale(V(loc),Euler([math.radians(v) for v in rot]),o.scale); return c
+    fl=[lay(hm,(-.50,.42,.10),(0,0,28)),lay(pl,(-.86,.10,.165),(0,0,14)),lay(sw,(-.62,-.32,.03),(90,0,-68))]
     def show(sh):
         f=int(off*24)
-        for o in(f0,f1):
+        def rec(o):
             for fr,v in((1,True),(f,True),(f+1,False)): o.hide_render=v; o.keyframe_insert('hide_render',frame=fr)
-    s.grade(after=[hide,show]); camera(cuts((0,off,[((-.9,-3.4,1.35),(.05,.1,1.05),36),((-.6,-2.7,1.30),(.05,.0,1.05),38)]),(off,s.T,[((1.1,-3.1,1.4),(.1,.1,.95),36),((1.0,-2.9,1.4),(.1,.1,.97),37)])),s.n,fstop=3,focus=(0,-.2,1.1)); s.grade(bloom=.35,bloom_at=1.05,exposure=.35)
+            [rec(c) for c in o.children]
+        [rec(o) for o in fl]
+    s.grade(after=[hide,show]); camera(cuts((0,off,[((-.9,-3.4,1.35),(.05,.1,1.05),36),((-.6,-2.7,1.30),(.05,.0,1.05),38)]),(off,s.T,[((.75,-3.9,1.55),(.02,.1,.86),35),((.65,-3.65,1.52),(.02,.1,.87),36)])),s.n,fstop=3,focus=(0,-.2,1.1)); s.grade(bloom=.35,bloom_at=1.05,exposure=.35)
 def stream(n,loc,size):
     w=water('#5fb0bc','#245a68',.05); t=w.node_tree; p=[q for q in t.nodes if q.type=='BSDF_PRINCIPLED'][0]; tc=N(t,'TexCoord'); mp=N(t,'Mapping'); mp.name='flow'; mp.inputs['Scale'].default_value=(1.6,4,1); no=N(t,'TexNoise'); no.inputs['Scale'].default_value=2.2; no.inputs['Detail'].default_value=5; bu=N(t,'Bump'); bu.inputs['Strength'].default_value=.55; bu.inputs['Distance'].default_value=.05; L=t.links.new; L(tc.outputs['Object'],mp.inputs[0]); L(mp.outputs[0],no.inputs[0]); L(no.outputs[0],bu.inputs['Height']); L(bu.outputs[0],p.inputs['Normal'])
     bpy.ops.mesh.primitive_plane_add(size=1,location=loc); o=bpy.context.object; o.scale=(size[0],size[1],1); bpy.ops.object.transform_apply(location=False,scale=True); o.data.materials.append(w); R.bake(t,'nodes["flow"].inputs[1].default_value',np.array([(-i/24*1.1,.15*math.sin(i/30),i/24*.25) for i in range(n)],np.float32)); return o

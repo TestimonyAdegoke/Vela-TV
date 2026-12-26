@@ -176,7 +176,7 @@ class Person(Base):
                 m=1 if sd=='L' else -1; hd_=(s.H['wrist.'+sd]-s.H['lowerarm01.'+sd]).normalized(); ax=(s.H['finger2-1.'+sd]-s.H['finger5-1.'+sd]).normalized(); GW=G['wrist.'+sd]
                 for f in(2,3,4,5):
                     acc=0
-                    for j in(1,2,3): acc+=gr*(1.15 if j>1 else .95)+.06*(f-2)*gr; G[f'finger{f}-{j}.{sd}']=GW@Matrix.Rotation(-acc*m if True else acc,3,ax*m)
+                    for j in(1,2,3): acc+=gr*(1.15 if j>1 else .95)+.06*(f-2)*gr; G[f'finger{f}-{j}.{sd}']=GW@Matrix.Rotation(-acc,3,ax*m)
                 for j in(1,2,3): G[f'finger1-{j}.{sd}']=GW@Matrix.Rotation(gr*.22*j*m,3,hd_)
             [s.hands[q].append((P['wrist.'+q].copy(),G['wrist.'+q].copy(),pos+V((0,0,s.lift.at(t))),head)) for q in 'LR']; [s.hands[a].append((P[b].copy(),G[b].copy(),pos+V((0,0,s.lift.at(t))),head)) for a,b in(('chest','spine01'),('head','head'))]; at('spine01'); rows.append((G,{'root':off})); loc[i]=pos+V((0,0,s.lift.at(t))); rot[i]=(0,0,head); s.world.append((pos.copy(),head))
             b=max([max(0,1-abs(t-x)/.085) for x in bl]+[g['shut']]); face['blink'][i]=max(ease(b),.2*(1-min(1,g['wide']))); face['open'][i]=max(g['open'],talk*.55); face['smile'][i]=g['smile']*(1-.35*talk); face['brow'][i]=1.5*g['brow']+.5*talk*max(0,math.sin(t*2.3+s.seed)); face['frown'][i]=g['frown']; face['wide'][i]=g['wide']; face['inner'][i]=2*(1-min(1,g['frown']))+1.2*g['sad']+.6*g['brow']; face['sadm'][i]=g['sad']*.6
